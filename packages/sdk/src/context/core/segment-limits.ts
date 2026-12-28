@@ -15,4 +15,4 @@ export interface SegmentLimits {
   /** No summary is asked to be shorter than this many tokens: below it nothing exact fits. Where many short matters are written at once, neighbours go together until each has this much. */
   readonly leastTokens: number;
 }
-export const DEFAULT_SEGMENT_LIMITS: SegmentLimits = Object.freeze({ shortest: 0.03, longest: 0.3, summary: 0.05, total: 0.1, page: 0.02, pageTokens: 4_000, leastTokens: 400 });
+export const DEFAULT_SEGMENT_LIMITS: SegmentLimits = Object.freeze({ shortest: 0.03, longest: 0.2, summary: 0.05, total: 0.1, page: 0.02, pageTokens: 4_000, leastTokens: 400 });

@@ -4,7 +4,7 @@ import type { ModelEvent } from "../src/index.js";
 import { readRecordedStretch } from "../src/index.js";
 import { compactInSegments, withLentKept } from "../src/agent/core/segmented-compaction.js";
 import { assistantToolsRecord, compactionProjection, releasedNote, toolResultRecord, type AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
-import { beginningOf, createConservativeCounter, foldTitles, follows, ledgerRows, projectSnapshotPart, restoreSnapshotParts, splitStretch, stretchName, stretchOf, titleAndText, type HistoryTurn, type LedgerRow } from "../src/context/core/index.js";
+import { beginningOf, createConservativeCounter, follows, ledgerRows, mainPointOf, projectSnapshotPart, restoreSnapshotParts, shorterTitles, snapshotText, splitStretch, stretchName, stretchOf, titleAndText, type HistoryTurn, type LedgerRow, type StretchTitle } from "../src/context/core/index.js";
 import { projectEntries, recordedConversation } from "../src/session/core/index.js";
 import { segmentWriter } from "./support/segment-writer.js";
 
@@ -159,15 +159,23 @@ describe("入口、标题和存档", () => {
     expect(await open("a:0..x:4")).toBeUndefined();
   });
 
-  it("标题行多了，最早的几行收成一行，入口盖住它们全部；收过一次以后要再攒几行才动", () => {
-    const line = (n: number) => ({ rounds: [n, n] as const, entry: `r${n}:0..r${n}:end`, title: `T${n}` });
-    const lines = Array.from({ length: 12 }, (_, n) => line(n + 1));
-    expect(foldTitles(lines)).toBe(lines);
-    const folded = foldTitles([...lines, line(13)]);
-    expect(folded).toHaveLength(8);
-    expect(folded[0]).toEqual({ rounds: [1, 6], of: 6, entry: "r1:0..r6:end" });
-    const again = foldTitles([...folded, line(14), line(15), line(16), line(17), line(18)]);
-    expect(again[0]).toEqual({ rounds: [1, 11], of: 11, entry: "r1:0..r11:end" });
+  it("标题行再缩短：先从最早的去掉要点，都没有要点了，最早的两行收成一行，入口盖住它们；只剩一行就不再缩", () => {
+    const line = (n: number, point?: string) => ({ rounds: [n, n] as const, entry: `r${n}:0..r${n}:end`, title: `T${n}`, ...(point && { point }), sources: [`s${n}`] });
+    const steps = [[line(1, "P1"), line(2, "P2"), line(3)] as readonly StretchTitle[]];
+    for (let next = shorterTitles(steps[0]!); next; next = shorterTitles(next)) steps.push(next);
+    expect(steps.map((one) => one.map(({ title, point, of }) => of ?? `${title}${point ?? ""}`))).toEqual([["T1P1", "T2P2", "T3"], ["T1", "T2P2", "T3"], ["T1", "T2", "T3"], [2, "T3"], [3]]);
+    expect(steps.at(-1)![0]).toEqual({ rounds: [1, 3], of: 3, entry: "r1:0..r3:end" });
+    expect(steps[2]![0]).toEqual({ rounds: [1, 1], entry: "r1:0..r1:end", title: "T1", sources: ["s1"] });
+  });
+
+  it("要点就是标题下面那一行，不另写；只有一段话、没有标题的，没有要点；太长只留开头", () => {
+    expect(mainPointOf(titleAndText("Seats\nThe key lacked the coach.\n\nMore."))).toBe("The key lacked the coach.");
+    expect(mainPointOf(titleAndText("Import\nImport failed because of the encoding.\nMore."))).toBe("Import failed because of the encoding.");
+    expect(snapshotText({ kind: "segment", rounds: [1, 1], entry: "a:0..a:end", title: "Import", text: "Import failed because of the encoding." })).toContain("\nImport\nImport failed");
+    expect(mainPointOf(titleAndText("Only one paragraph, no title."))).toBeUndefined();
+    // As long a sentence in one language as in another.
+    expect(mainPointOf(titleAndText(`Seats\n${"字".repeat(400)}\nMore.`))).toBe(`${"字".repeat(150)}…`);
+    expect(mainPointOf(titleAndText(`Seats\n${"w".repeat(500)}\nMore.`))).toBe(`${"w".repeat(450)}…`);
   });
 
   it("两段之间隔着没写成的，不算接着", () => {
@@ -186,7 +194,7 @@ describe("入口、标题和存档", () => {
   });
 
   it("存下再读回来一字不差；写坏的整份不用", () => {
-    const parts = [{ kind: "titles", titles: [{ rounds: [1, 2], entry: "a:0..b:end", title: "T", sources: ["s"] }, { rounds: [3, 3], entry: "c:0..c:end" }] }, { kind: "segment", rounds: [4, 4], entry: "d:0..d:end", title: "D", text: "body" }, { kind: "page", text: "now" }] as const;
+    const parts = [{ kind: "titles", titles: [{ rounds: [1, 2], entry: "a:0..b:end", title: "T", point: "P", sources: ["s"] }, { rounds: [3, 3], entry: "c:0..c:end" }] }, { kind: "segment", rounds: [4, 4], entry: "d:0..d:end", title: "D", text: "body" }, { kind: "page", text: "now" }] as const;
     const saved = parts.map((part) => projectSnapshotPart(part)), back = restoreSnapshotParts(JSON.parse(JSON.stringify(saved.map((one) => one.part))));
     expect(back).toEqual(saved);
     for (const broken of [{ kind: "segment", title: "D", text: "body" }, { kind: "segment", rounds: [0, 1], entry: "e", title: "D", text: "body" }, { kind: "titles", titles: [] }, { kind: "titles", titles: [{ rounds: [1, 1] }] }, { kind: "page", text: " " }]) expect(restoreSnapshotParts([broken])).toBeUndefined();
@@ -232,6 +240,17 @@ describe("放回原位", () => {
     await compact(history, recordedConversation([turn("a", [said("do a")]), { runRef: { id: "now" }, entries: [said("do now")] }]), writer, (_, besides) => { told.push(...besides); return Promise.resolve("PAGE"); }, 40_000, 2);
     expect(told).toEqual([]);
     expect(writer.stretches).toHaveLength(0);
+  });
+
+  it("按字节限长时也一样：几行占到一半就先缩短它们，近处还有全文", async () => {
+    const turns = Array.from({ length: 12 }, (_, at) => turn(`r${at}`, [said(`do ${at}`), ...step(`s${at}`, 9_000), reply("ok")]));
+    const history = turns.flatMap((one, at): AgentHistoryRecord[] => [person(`do ${at}`, { cursor: { runId: one.runRef.id, through: { entries: 1 } } }), { kind: "text", role: "assistant", text: "ok", source: "assistant", sent: true, cursor: { runId: one.runRef.id, through: "end" } }]);
+    let count = 0;
+    const writer = segmentWriter({ stretch: () => `Title ${++count}\nPoint ${count}, ${"in some words ".repeat(6)}.\n${"The rest. ".repeat(20)}` });
+    const made = await compactInSegments({ history, cut: history.length, mend: false, recorded: recordedConversation(turns), writing: writer.compactor.segments!, windowTokens: 128_000, counter: createConservativeCounter(), usable: () => true, reading: () => undefined, ask: {}, page: () => Promise.resolve("PAGE"), pageSources: () => [], maxSummaryBytes: 5_000 });
+    const shownParts = made.history.flatMap((row) => row.snapshot ? [row.snapshot] : []);
+    expect(shownParts.reduce((sum, one) => sum + Buffer.byteLength(one.visible), 0)).toBeLessThanOrEqual(5_000);
+    expect(shownParts.some((one) => one.part.kind === "segment")).toBe(true);
   });
 
   it("有长有短的很多段一起写：长的按份收短，短的也不低于最低长度", async () => {

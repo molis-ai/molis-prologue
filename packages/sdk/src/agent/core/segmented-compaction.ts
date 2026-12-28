@@ -3,7 +3,8 @@
  *
  * 上一次请求里还有那一段的全文，就接着那次请求写，只截到那一段为止：按缓存价读，后来的事它也看不到。没有了，就从事件账上那一段原文写。
  *
- * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，最早的一段就只留一行标题。
+ * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，最早的一段就只留一行：标题，和写它时
+ * 就写好的一句要点。
  * 摘要从来不从摘要写。
  *
  * 位置都按账算（`LedgerSpot`）：历史里的行会收走、会换成引用，账上的原文一直在。每一段从哪到哪写在它自己的入口里，所以切点之前
@@ -13,11 +14,13 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import {
   beginningOf,
+  boundedCompactionOrigin,
   clipWords,
   compareSpots,
-  foldTitles,
   follows,
   hasToTell,
+  mainPointOf,
+  shorterTitles,
   isReceiptLine,
   isResourceSource,
   projectSnapshotPart,
@@ -42,7 +45,7 @@ import {
   type StretchTitle,
   type TokenCounter,
 } from "../../context/core/index.js";
-import { isProtected, reduceBefore, stepStart, type AgentHistoryRecord } from "./compaction-history.js";
+import { isProtected, reduceBefore, stepStart, toCompactionRecord, type AgentHistoryRecord } from "./compaction-history.js";
 
 type Rows = readonly AgentHistoryRecord[];
 const partKind = (record: AgentHistoryRecord): SnapshotPart["kind"] | undefined => record.snapshot?.part.kind;
@@ -62,6 +65,9 @@ export const behindStretches = (history: Rows): number => history.findLastIndex(
 export function withLentKept(history: Rows): AgentHistoryRecord[] {
   return history.map(record => record.memory !== undefined || record.skillAccess !== undefined ? { ...record, whole: true as const } : record);
 }
+
+/** Given to this Run alone: a later one is not told of it, and the ledger does not hold it. */
+const isLent = (record: AgentHistoryRecord): boolean => record.source === "context-data" && !record.told && !record.cursor && !record.place;
 
 function partRecord(part: SnapshotPart, sources: readonly string[], place?: HistoryPlace): AgentHistoryRecord {
   const snapshot = projectSnapshotPart(part);
@@ -85,9 +91,24 @@ export function shrinkEarliest(history: Rows): Rows | undefined {
   const before = history.findIndex(one => partKind(one) === "titles"), earlier = history[before]?.snapshot?.part;
   // What stands between the two is not told of here: a list of titles covers all from its first to its last.
   if (before > at || (earlier?.kind === "titles" && !follows(earlier.titles.at(-1)!, part))) return undefined;
-  const line: StretchTitle = { rounds: part.rounds, entry: part.entry, title: part.title, ...(record.observationIds?.length && { sources: record.observationIds }) };
-  const titles = foldTitles([...earlier?.kind === "titles" ? earlier.titles : [], line]);
+  const point = mainPointOf(part), line: StretchTitle = { rounds: part.rounds, entry: part.entry, title: part.title, ...(point !== undefined && { point }), ...(record.observationIds?.length && { sources: record.observationIds }) };
+  const titles = [...earlier?.kind === "titles" ? earlier.titles : [], line];
   return history.flatMap((one, index) => index === before ? [] : index === at ? [titlesRecord(titles, record.place)] : [one]);
+}
+
+/** The titles one step shorter (`shorterTitles`). Nothing left to give: nothing. */
+function shrinkTitles(history: Rows): Rows | undefined {
+  const at = history.findIndex(record => partKind(record) === "titles"), part = history[at]?.snapshot?.part, shorter = part?.kind === "titles" ? shorterTitles(part.titles) : undefined;
+  return shorter && history.toSpliced(at, 1, titlesRecord(shorter, history[at]!.place));
+}
+
+/**
+ * What is told of earlier stretches, one step shorter, the earliest first. No model is asked. `crowded`: the lines take so much already
+ * that they get shorter before another part becomes one: what is near stays in full. Nothing left to give: nothing.
+ */
+export function giveWay(history: Rows, crowded: (lines: AgentHistoryRecord) => boolean): Rows | undefined {
+  const lines = history.find(record => partKind(record) === "titles");
+  return (lines && crowded(lines) ? shrinkTitles(history) : undefined) ?? shrinkEarliest(history) ?? shrinkTitles(history);
 }
 
 /** So many stretches are written at once. */
@@ -138,10 +159,14 @@ export interface SegmentedInput {
   readonly reading: (sources: readonly string[]) => void;
   readonly ask: Pick<StretchRequest, "signal" | "fitsWindow" | "assertSources" | "reportUsage">;
   /** `besides`: what the page has to know that no row of the history says any more. */
-  readonly page: (maxTokens: number, besides: readonly ContextCompactionRecord[]) => Promise<string>;
+  readonly page: (maxTokens: number, besides: readonly ContextCompactionRecord[], told?: readonly ContextCompactionRecord[]) => Promise<string>;
+  /** The page cannot be asked for behind the last request. It is written from what the stretches just said, not from their records once more. */
+  readonly pageAlone?: boolean;
   /** What the page was made from. Asked once it is written. */
   readonly pageSources: () => readonly string[];
   readonly maxSummaryBytes?: number;
+  /** How much of where a record comes from its label may say. */
+  readonly maxOriginChars?: number | undefined;
 }
 
 /** Told of something the last request did not hold, the page cannot be asked for on top of it. */
@@ -223,7 +248,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
     if (said.length > 0) return undefined;
     const shown = sent.slice(0, end), own = shown.slice(start);
     // Lent to this Run alone, and nothing says from where: a stretch outlasts the right to it.
-    if (shown.some(one => one.source === "context-data" && !one.told && !one.cursor && !one.place && !one.observationIds?.length)) return undefined;
+    if (shown.some(one => isLent(one) && !one.observationIds?.length)) return undefined;
     // Each is looked for among its own kind: an answer may repeat what the person asked, word for word.
     const mayHold = ({ record, spot }: LedgerRow): Rows => own.filter((one, index) => record?.role === "tool-result" ? sameSpot(spots[start + index], spot)
       : record?.role === "assistant" ? one.kind === "assistant-tools" || one.source === "assistant" : one.source !== "user");
@@ -233,6 +258,10 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
         own.filter(one => one.told && one.observationIds?.some(id => sources.includes(id))).map(one => one.text).join("\n") === body) && sources.every(id => own.some(one => one.observationIds?.includes(id)));
     };
     return rows.every(holds) ? end : undefined;
+  };
+  const labelled = ({ origin, ...record }: ContextCompactionRecord): ContextCompactionRecord => {
+    const label = boundedCompactionOrigin(origin, input.maxOriginChars);
+    return { ...record, ...(label !== undefined && { origin: label }) };
   };
   const writeStretch = async (piece: Piece): Promise<AgentHistoryRecord> => {
     const { rows, after: from, through } = piece;
@@ -245,7 +274,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
       before.unshift(said);
     }
     const maxTokens = Math.ceil(Math.max(least, lengthOf(rows, limits.summary) * fit)), end = shownThrough(piece), behind = end === undefined ? undefined : input.sent!.behind(end);
-    const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [row.record] : []), before, maxTokens,
+    const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [labelled(row.record)] : []), before, maxTokens,
       ...(behind && { summarizeWithPrefix: behind.ask, begins: beginningOf(rows) }) });
     if (typeof text !== "string" || !text.trim()) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summary of a stretch came back empty. Its records stay in place.");
     return partRecord({ kind: "segment", rounds: [rows[0]!.spot.run + 1, rows.at(-1)!.spot.run + 1], entry: stretchName(runs, from, through),
@@ -272,7 +301,12 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
   // What is torn is mended whole or left as it is: a page beside the gap would hold over what the gap says.
   const assertWritten = (): void => { if (input.mend ? failedAt < pieces.length : failedAt === 0 && pieces.length > 0) throw failure; };
   const askPage = async (): Promise<string> => {
-    if (unseen.length > 0) { await writers; assertWritten(); }
+    if (unseen.length > 0 || input.pageAlone) { await writers; assertWritten(); }
+    if (input.pageAlone && pieces.length > 0 && failedAt === pieces.length) {
+      // What was lent to this Run alone is in no record of the conversation: only the page can still tell of it.
+      const lent = history.flatMap((record, index) => taken[index] && isLent(record) ? [toCompactionRecord(record, input.maxOriginChars)] : []);
+      return input.page(pageTokens, [], [...lent, ...written.flatMap(record => record ? [{ role: "user", source: "generated-summary" as const, text: record.text }] : [])]);
+    }
     return input.page(pageTokens, unseen.map(piece => {
       // One that does not come to stand is not among what the page was made from: the page may not know it.
       const at = pieces.indexOf(piece), record = at < failedAt ? written[at] : undefined;
@@ -290,15 +324,17 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
     .sort((one, two) => compareSpots(one.through, two.through));
   const pageRecord = partRecord({ kind: "page", text: clampTokens(page, pageTokens * 2, tokensIn) }, [...input.pageSources(), ...standing.flatMap(one => one.record.observationIds ?? [])]);
 
-  const over = (): boolean => standing.reduce((total, one) => total + tokensIn(one.record.snapshot!.visible), 0) > windowTokens * limits.total ||
-    (input.maxSummaryBytes !== undefined && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes);
+  /** How much of the room these take, by whichever measure they take more of. */
+  const share = (records: Rows): number => Math.max(records.reduce((total, one) => total + tokensIn(one.snapshot!.visible), 0) / (windowTokens * limits.total),
+    input.maxSummaryBytes === undefined ? 0 : records.reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) / Math.max(1, input.maxSummaryBytes - utf8ByteLength(pageRecord.snapshot!.visible)));
+  const over = (): boolean => share(standing.map(one => one.record)) > 1;
   // A mend only puts back what is missing. What that makes too much gives way when more is compacted.
   while (!input.mend && over()) {
-    const oldest = standing.findIndex(one => one.record.snapshot!.part.kind === "segment"), shrunk = oldest < 0 ? undefined : shrinkEarliest(standing.map(one => one.record));
-    if (!shrunk) break;
-    // The line stands where the part stood, and everything in front of it is told there too.
-    const { through, at } = standing[oldest]!;
-    standing = [{ record: shrunk[0]!, after: standing[0]!.after, through, ...(at && { at }) }, ...standing.slice(oldest + 1)];
+    const records = standing.map(one => one.record), shorter = giveWay(records, lines => share([lines]) > 0.5);
+    if (!shorter) break;
+    // The new line stands where the last of what it is made from stood, and tells of all of it.
+    const gone = standing.filter(one => !shorter.includes(one.record)), { through, at } = gone.at(-1)!;
+    standing = shorter.map(record => standing.find(one => one.record === record) ?? { record, after: gone[0]!.after, through, ...(at && { at }) });
   }
   if (input.maxSummaryBytes !== undefined && over() && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes) {
     throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summaries exceed the configured summary byte allowance. The old prefix remains in force.");

@@ -4311,6 +4311,7 @@ export interface StretchLabel {
 context/core/stretch-text.d.ts :: StretchTitle
 export interface StretchTitle extends StretchLabel {
     readonly title?: string;
+    readonly point?: string;
     readonly of?: number;
     readonly sources?: readonly string[];
 }

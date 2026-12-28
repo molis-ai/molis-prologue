@@ -79,13 +79,13 @@ const SAME_MODEL_COMPACTION_PROMPT = [
 
 /** One stretch, for good. What it leaves out is still in the records; what it gets wrong stays wrong. */
 const STRETCH_PROMPT = [
-  "Write down what happened in one stretch of a longer conversation. The reader will not see the stretch again and may be asked about any detail of it.",
+  "Write down what happened in one stretch of a longer conversation. The reader will not see the stretch again and goes on from what you write.",
   "Use the user's language. Return plain text only.",
   "The first line is a title: what this stretch was about, in a few words.",
-  "Below it say what was asked and what came of it, the cause that was found, and why things were decided as they were;",
-  "what was tried and did not work, and why it did not; and the exact figures, names, paths, versions and ids that go with each of these.",
-  "A figure or a failed attempt mentioned once in passing is what gets lost: keep it, in a few words.",
-  "Name anything whose outcome was left unknown. Distinguish evidence from guesses.",
+  "The second line is one sentence that stands alone once the rest is no longer shown: what someone who remembers nothing else of this stretch most needs to know.",
+  "Below them say what was asked, what was done and what came of it; why things were decided as they were; which ways did not work, and why;",
+  "and the exact names, figures, dates and references that belong to these.",
+  "Name anything that was left unfinished, or whose outcome is unknown. Distinguish evidence from guesses.",
   "Write it as it stood then, in the past tense. Do not say what to do next and do not judge what still holds: a separate page does that.",
   "A one-off allowance was for that moment only. It grants nothing now.",
   "Leave out private reasoning, the order of the steps, and copies of long output.",

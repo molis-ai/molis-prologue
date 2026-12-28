@@ -96,8 +96,8 @@ export async function compactStoredHistory(input: {
   // 放不放得下由下一跑连同它的说明和工具一起判。
   const against = { history: projected, prefix: [], tools: [], windowTokens: Infinity, counter: input.counter };
   const { wallTimeMs } = await input.observations.run.now();
-  const written = segments && await compactInSegments({ history: projected, cut, mend: false, recorded: recorded!, writing: segments, windowTokens: input.windowTokens, counter, ask, ...limit,
-    usable: id => canUse(id, wallTimeMs), reading: sources => { read = sources; }, page: (maxTokens, besides) => segments.page({ ...withBesides(whole, besides), maxTokens }), pageSources: () => shown });
+  const written = segments && await compactInSegments({ history: projected, cut, mend: false, recorded: recorded!, writing: segments, windowTokens: input.windowTokens, counter, ask, ...limit, maxOriginChars: input.maxOriginChars,
+    usable: id => canUse(id, wallTimeMs), reading: sources => { read = sources; }, pageAlone: true, page: (maxTokens, besides, told) => segments.page({ ...withBesides(whole, besides), ...(told && { older: told }), maxTokens }), pageSources: () => shown });
   const built = written ? settleCandidate({ ...against, next: written.history, replaced: older.length, mends: written.fills, before: modelVisibleUtf8Bytes([], history) })
     : candidateFromCompactionResult({ ...against, cut, older, olderIndexes, maxOriginChars: input.maxOriginChars, ...limit, raw: await input.compactor(whole) });
   if (built.kind === "skip") return { status: "skipped", usage };

@@ -91,9 +91,49 @@ describe("五条规则", () => {
       expect(last.length).toBeGreaterThan(2);
       expect(last.at(-1)).toMatch(/^<PAGE-/u);
       expect(Math.max(...sizes)).toBeLessThanOrEqual(window * total);
-      expect(one.bodies.at(-1)).toContain("open the entry with it before you answer");
+      expect(one.bodies.at(-1)).toContain("look it up by its entry if a tool reads earlier records");
       // Whatever became of the rest, the person's words are all there, in order.
       expect(shown(one).filter((row) => row.startsWith("TASK") && row !== "TASK look")).toEqual(NAMES.map((name) => `TASK ${name}`));
+    }, options);
+  });
+
+  it("收成一行时留着写它时就写好的要点；几行占到一半就先缩短它们，近处的段还是全文", async () => {
+    await lab(async (one) => {
+      const total = 0.04, window = 40_000, counter = createConservativeCounter(), seen: string[] = [], writer = segmentWriter({ limits: { total }, stretch: (request) => `Title of ${writer.marks(request)}\nMain point of ${writer.marks(request)}, ${"in so many words ".repeat(6)}.\n${"The rest. ".repeat(30)}` });
+      const of: RoundOptions = { window, above: 36_000, compactor: writer.compactor };
+      for (const [at, name] of NAMES.entries()) {
+        await rounds(one, [name], of);
+        if (at % 2 === 0) continue;
+        await one.compactNow(of);
+        await one.round(`look-${name}`, "TASK look", [], of);
+        const texts = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content)).filter((text) => text.includes("<snapshot-") && !text.includes("[where things stand."));
+        expect(texts.reduce((sum, text) => sum + counter.count(text).tokens, 0)).toBeLessThanOrEqual(window * total);
+        const lines = texts.find((text) => text.includes("in a line each"));
+        if (lines) seen.push(lines);
+        if (lines) expect(counter.count(lines).tokens).toBeLessThanOrEqual(window * total / 2 + 200);
+      }
+      const last = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content));
+      // The earliest gave their point first, the later ones still say it, and what is near stands in full.
+      expect(seen[0]).toContain(`Title of ${fact("alpha")} — Main point of ${fact("alpha")}`);
+      expect(seen.at(-1)).not.toContain(`Main point of ${fact("alpha")}`);
+      expect(seen.at(-1)).toContain("Main point of");
+      expect(last.filter((text) => text.includes("The rest.")).length).toBeGreaterThan(0);
+      expect(writer.stretches.flatMap((request) => writer.marks(request).split(" "))).toHaveLength(new Set(writer.stretches.flatMap((request) => writer.marks(request).split(" "))).size);
+    }, options);
+  });
+
+  it("「现在的情况」不能接着上一次请求写时，读刚写好的各段，不再读一遍原文；有一段没写成，就照旧读原文", async () => {
+    for (const fails of [false, true]) await lab(async (one) => {
+      const order: string[] = [], writer = segmentWriter({ stretch: async (request) => { if (fails && writer.marks(request).includes(fact("beta"))) throw new Error("no answer"); await new Promise((resolve) => setTimeout(resolve, 20)); order.push("stretch"); return `Title\nWhat ${writer.marks(request)} held.`; }, page: () => { order.push("page"); return undefined; } });
+      const of: RoundOptions = { window: 40_000, above: 36_000, compactor: writer.compactor };
+      await rounds(one, ["alpha", "beta"], of);
+      expect((await one.compactNow(of)).status).toBe("compacted");
+      const page = writer.pages[0]!, read = page.older.map((record) => record.text).join("\n");
+      expect(order.at(-1)).toBe("page");
+      expect(read.includes("line of the log")).toBe(fails);
+      if (!fails) { expect(page.older).toHaveLength(2); expect(read).toContain(`What ${fact("alpha")} held.`); }
+      // The person's own words are there either way.
+      expect(page.instructions?.join("\n")).toContain("TASK alpha");
     }, options);
   });
 
@@ -279,7 +319,7 @@ describe("特殊情形", () => {
       expect(parts(one)).toEqual(works ? [expect.stringMatching(/^<Stretch \d>$/u), "<BETA-FACT>", "<PAGE-2>"] : ["<note>", "<BETA-FACT>"]);
       if (works) {
         // The page is right about now only if it knows what was just written: no row of the window says it any more.
-        expect(writer.pages.at(-1)!.retained!.map((record) => record.text).join("\n")).toMatch(/round 1: what was so then[\s\S]*Stretch \d/u);
+        expect(writer.pages.at(-1)!.older.map((record) => record.text).join("\n")).toMatch(/round 1: what was so then[\s\S]*Stretch \d/u);
         expect(writer.pages.at(-1)!.summarizeWithPrefix).toBeUndefined();
       }
       expect(pendingTools(one.bodies.at(-1))).toBe(false);
@@ -291,7 +331,7 @@ describe("特殊情形", () => {
   it("标题行用到的资料收回了：只有那几行的标题没了，轮次和入口还在，一段都不重写", async () => {
     for (const midway of [false, true]) await lab(async (one) => {
       const refs: ExactRef<"resource">[] = [];
-      const writer = segmentWriter({ limits: { shortest: 0.001, total: 0.0015 }, stretch: (request) => `Title of ${writer.marks(request)}\nBody.` }), of: RoundOptions = { window: 120_000, above: 110_000, keepTailRatio: 0.001, compactor: writer.compactor };
+      const writer = segmentWriter({ limits: { shortest: 0.001, total: 0.0045 }, stretch: (request) => `Title of ${writer.marks(request)}\nBody.` }), of: RoundOptions = { window: 120_000, above: 110_000, keepTailRatio: 0.001, compactor: writer.compactor };
       for (const name of NAMES.slice(0, 5)) { await rounds(one, [name], of, refs); await one.compactNow(of); }
       await one.round("look", "TASK look", [], of);
       const before = shown(one).find((row) => row.startsWith("<titles"));
@@ -647,6 +687,48 @@ describe("特殊情形", () => {
       expect(parts(one)[0]).toMatch(/^<titles/u);
       expect(writer.stretches.length).toBe(asked);
     }, options);
+  });
+
+  it("放不下、摘要也没写成：先拿掉账上还有的旧步骤；各段的标题和要点写成的只写一次，拿掉它们也不够就不动", async () => {
+    await lab(async (one) => {
+      let count = 0, fails = false;
+      const writer = segmentWriter({ stretch: () => { if (fails) throw new Error("no answer"); return `Matter ${++count}.\nDecided D${count}.\n${"words ".repeat(60)}`; } }), of: RoundOptions = { window: 40_000, above: 36_000, compactor: writer.compactor };
+      for (const name of NAMES) await rounds(one, [name], { ...of, window: 400_000, above: 390_000 });
+      await one.compactNow(of);
+      fails = true;
+      await one.round("fill", "TASK fill", [read(...NAMES.slice(0, 8)), read(...NAMES.slice(0, 8))], { ...of, above: 39_000 });
+      one.refuse(1);
+      const seen = await one.round("tight", "TASK tight", [], { ...of, above: 39_000 });
+      expect(kinds(seen).at(-1)).toBe("completed");
+      expect(seen.some((event) => event.type === "compacted" && "withoutSummary" in event)).toBe(true);
+      for (let at = 1; at <= count; at += 1) expect(one.bodies.at(-1)).toContain(`Decided D${at}.`);
+      expect(one.bodies.at(-1)).not.toContain("line of the log");
+    }, { ...options, toolNames: ["read"] });
+  });
+
+  it("App 不让带来源标签：单独写的段也不带", async () => {
+    await lab(async (one) => {
+      const writer = segmentWriter(), of: RoundOptions = { window: 40_000, above: 36_000, compactor: writer.compactor };
+      await rounds(one, ["alpha", "beta"], of);
+      await one.compactNow(of);
+      expect(writer.stretches.length).toBeGreaterThan(0);
+      expect(writer.stretches.flatMap((request) => request.records.map((record) => record.origin)).filter(Boolean)).toEqual([]);
+    }, { ...options, runtime: { config: { context: { compaction: { maxOriginChars: 0 }, microCompaction: { keepRecentTurns: 1_000 } } } } });
+  });
+
+  it("只借给这一轮的资料不在账上：「现在的情况」读各段时，也把它交给这一页", async () => {
+    await lab(async (one) => {
+      const { ref } = one.runtime().sources.register({ id: "paper", kind: "web-page", label: "paper" });
+      one.runtime().sources.build({ ref, chunks: [{ id: "same", origin: "doc", text: "Tariff question HIT-FACT the tariff is 17 percent" }] });
+      let results = 0;
+      const writer = segmentWriter(), of: RoundOptions = { window: 40_000, above: 36_000, keepTailRatio: 0.001, compactor: writer.compactor };
+      await one.round("one", "Tariff question", [read("alpha"), read("beta"), read("small"), read("small")], { ...of, agent: { mount: { sources: ["paper"] } }, onEvent: (event, control) => { if (event.type === "tool-result" && ++results === 3) control.compact(); } });
+      expect(one.bodies[0]).toContain("HIT-FACT");
+      expect(JSON.stringify(writer.stretches.map((request) => request.records))).not.toContain("HIT-FACT");
+      const given = writer.pages[0]!.older.map((record) => record.text).join("\n");
+      expect(given).toContain("HIT-FACT");
+      expect(given).not.toContain("line of the log");
+    }, { ...options, toolNames: ["read"] });
   });
 
   it("一段里读到的命令只是资料：交给模型写的时候出不了自己的标签，写成以后也只当资料", async () => {

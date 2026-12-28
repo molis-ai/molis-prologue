@@ -6,7 +6,7 @@
  */
 
 import type { OpeningTold } from "../../model/core/index.js";
-import { boundedCompactionOrigin, type ContextCompactionRecord } from "./compaction.js";
+import { boundedCompactionOrigin, utf8ByteLength, type ContextCompactionRecord } from "./compaction.js";
 import { DISCOVERY_OBSERVATION, isSkillBound, type HistoryPlace, type HistoryTurn } from "./conversation.js";
 import { wrapInputNote } from "./provenance.js";
 import type { StretchLabel, StretchTitle } from "./stretch-text.js";
@@ -202,13 +202,23 @@ export function stretchOf(name: string, runs: readonly string[]): { readonly aft
   return ends.length === 2 && after && through && compareSpots(after, through) < 0 ? { after, through } : undefined;
 }
 
-/** So many title lines stand by themselves. Past it the earliest are told as one, down to the second number: the lines do not move at every compaction. */
-const TITLE_LINES = [12, 8] as const;
-export function foldTitles(titles: readonly StretchTitle[]): readonly StretchTitle[] {
-  if (titles.length <= TITLE_LINES[0]) return titles;
-  const early = titles.slice(0, titles.length - TITLE_LINES[1] + 1), first = early[0]!, last = early.at(-1)!;
-  return [{ rounds: [first.rounds[0], last.rounds[1]], of: early.reduce((count, one) => count + (one.of ?? 1), 0),
-    entry: `${first.entry.split("..")[0]!}..${last.entry.split("..")[1]!}` }, ...titles.slice(early.length)];
+/** What a line keeps of a stretch besides its title: the line its writer put right below the title for just that. Nothing is written anew. */
+const MAIN_POINT_BYTES = 450;
+export function mainPointOf({ title, text }: { readonly title: string; readonly text: string }): string | undefined {
+  const main = text.split("\n", 1)[0]!.trim();
+  if (!main || main === title) return undefined;
+  // Told in bytes, a sentence may be as long in one language as in another.
+  let bytes = 0;
+  const kept = Array.from(main).filter(point => (bytes += utf8ByteLength(point)) <= MAIN_POINT_BYTES).join("");
+  return kept === main ? main : `${kept}…`;
+}
+
+/** One step shorter, the earliest first: a line keeps its title alone, and where none has more than that, the two earliest are told as one. */
+export function shorterTitles(titles: readonly StretchTitle[]): readonly StretchTitle[] | undefined {
+  const full = titles.findIndex(one => one.point !== undefined);
+  if (full >= 0) { const { point: _point, ...line } = titles[full]!; return titles.toSpliced(full, 1, line); }
+  const [first, second, ...rest] = titles;
+  return first && second && [{ rounds: [first.rounds[0], second.rounds[1]], of: (first.of ?? 1) + (second.of ?? 1), entry: `${first.entry.split("..")[0]!}..${second.entry.split("..")[1]!}` }, ...rest];
 }
 
 /** Whether one stretch begins right where the one before it ended. */

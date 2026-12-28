@@ -445,7 +445,7 @@ function isLabel<Raw extends { readonly rounds?: unknown; readonly entry?: unkno
   return typeof raw.entry === "string" && Array.isArray(raw.rounds) && raw.rounds.length === 2 && raw.rounds.every(one => Number.isSafeInteger(one) && one > 0);
 }
 function isStretchTitle(raw: StretchTitle | null): raw is StretchTitle {
-  return raw !== null && typeof raw === "object" && isLabel(raw) && (raw.title === undefined || typeof raw.title === "string") && (raw.of === undefined || Number.isSafeInteger(raw.of)) &&
+  return raw !== null && typeof raw === "object" && isLabel(raw) && (raw.title === undefined || typeof raw.title === "string") && (raw.point === undefined || typeof raw.point === "string") && (raw.of === undefined || Number.isSafeInteger(raw.of)) &&
     (raw.sources === undefined || (Array.isArray(raw.sources) && raw.sources.every(id => typeof id === "string")));
 }
 

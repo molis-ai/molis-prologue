@@ -3,9 +3,9 @@
  *
  * 用在三处：压完还放不下、摘要没写成而窗口已满、对方说这次请求太大。一档一档收，放得下就停：
  *
- *   0. 分段压缩过的，最早的几段先只留一行标题；
+ *   0. 分段压缩过的，最早的几段先只留一行，标题和要点都在；这样还不够，就先不动它们：写成的只写一次，旧的步骤账上还有，下次能补；
  *   1. 旧的步骤只留做完的写入和命令，各一行；
- *   2. 只留模型还没答的那一段是全的，技能正文按需再读；
+ *   2. 只留模型还没答的那一段是全的，技能正文按需再读；还不够，才收各段，行也再缩短；
  *   3. 那一段里的长结果也截短，说明少了多少、怎么再要；
  *   4. 那些行从最早的起合成一条数目，一次一半；
  *   5. 最早的几条原话改成开头加出处。这一轮的任务、固定资料（前几跑说过、这一跑还挂着的也算）和跑中插的话不动。
@@ -13,8 +13,8 @@
  * 结局不明的写入和人的回答始终原样留。都收了还放不下，就是这一轮必需的内容本身太大，照旧失败。
  */
 
-import { answeredByPerson, isReceiptLine, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
-import { shrinkEarliest } from "./segmented-compaction.js";
+import { answeredByPerson, createConservativeCounter, isReceiptLine, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
+import { giveWay, shrinkEarliest } from "./segmented-compaction.js";
 import {
   compactTailCut,
   compactionProjection,
@@ -86,13 +86,21 @@ export function releaseHistory(input: {
   readonly threshold?: number | undefined;
   /** 窗口的数不可信（对方刚说放不下），按看到的历史留尾。 */
   readonly observed?: boolean;
+  /** How many tokens the summaries of all earlier stretches may take. */
+  readonly partsRoom?: number | undefined;
 }): ReleasedHistory | undefined {
   const { fits } = input;
-  let given = input.history;
-  for (let shorter = shrinkEarliest(given); shorter; shorter = shrinkEarliest(given)) {
-    given = shorter;
-    if (fits(given)) return { history: given, cut: 0 };
-  }
+  const given = input.history, { partsRoom, counter = createConservativeCounter() } = input;
+  const crowded = (lines: AgentHistoryRecord): boolean => partsRoom !== undefined && counter.count(lines.snapshot!.visible).tokens > partsRoom / 2;
+  /** The parts as short as it takes, or as short as they get by that step. */
+  const shrunk = (rows: Rows, step: (rows: Rows) => Rows | undefined): { readonly rows: Rows; readonly enough: boolean } => {
+    let left = rows;
+    for (let shorter = step(left); shorter; shorter = step(left)) { left = shorter; if (fits(left)) return { rows: left, enough: true }; }
+    return { rows: left, enough: false };
+  };
+  // Titles and points are all that is left of a stretch: they do not go for want of a little room.
+  const parts = shrunk(given, shrinkEarliest);
+  if (parts.enough) return { history: parts.rows, cut: 0 };
   const history = compactionProjection(given);
   const reduce = (rows: Rows, cut: number): Rows => reduceBefore({
     history: rows, cut,
@@ -107,6 +115,9 @@ export function releaseHistory(input: {
 
   let candidate = reduce(compactionProjection(given, newest), newest);
   if (fits(candidate)) return { history: candidate, cut: newest };
+  const short = shrunk(candidate, rows => giveWay(rows, crowded));
+  candidate = short.rows;
+  if (short.enough) return { history: candidate, cut: newest };
 
   const latest = newestStep(candidate);
   const longest = Math.max(0, ...candidate.slice(latest).map(record => canShorten(record) ? observationText(record).length : 0));

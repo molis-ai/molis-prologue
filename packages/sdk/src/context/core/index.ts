@@ -94,9 +94,10 @@ export { withoutTitle, type StretchLabel, type StretchTitle } from "./stretch-te
 export {
   clipWords,
   compareSpots,
-  foldTitles,
+  shorterTitles,
   follows,
   beginningOf,
+  mainPointOf,
   hasToTell,
   ledgerRows,
   splitStretch,

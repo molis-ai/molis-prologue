@@ -178,6 +178,8 @@ type CompactionParts = Parameters<typeof createCompactOnce>[0];
 /** 没说回答最多写多长时，给它留窗口的这么多。 */
 const ANSWER_ROOM = 1 / 4;
 
+const partsRoomOf = ({ guards }: AgentLoopInput, windowTokens: number): number | undefined => guards.compactor?.segments && guards.compactor.segments.limits.total * windowTokens;
+
 /** 换成这段历史之后，下一次请求放不放得下 `limit`。算的是真正送上线的那一份。 */
 function fitsIn({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, limit: number) {
   return (rows: readonly AgentHistoryRecord[]): boolean => {
@@ -199,7 +201,7 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
     if (input.guards.compactor === undefined || input.guards.continueWhenCompactionFails === false) return "kept";
     if (halted()) return "cancelled";
     const next = releaseHistory({ history, fits: fitsIn(parts, limit ?? windowTokens), windowTokens, keepTailRatio: input.guards.keepTailRatio,
-      counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens, observed: limit !== undefined });
+      counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens, observed: limit !== undefined, partsRoom: partsRoomOf(input, windowTokens) });
     if (next === undefined) return "kept";
     const covered = coveredBy(history, next.history), released = next.history.some(record => record.released);
     if (publish) {
@@ -426,10 +428,10 @@ export function createCompactOnce(parts: {
         try {
           if (!segments) return { raw: await compactor(whole) };
           const { wallTimeMs } = await input.run.now();
-          return await compactInSegments({ history: prepared.projected, cut, mend, recorded: recorded!, writing: segments, windowTokens, counter, ask, ...summaryLimit,
+          return await compactInSegments({ history: prepared.projected, cut, mend, recorded: recorded!, writing: segments, windowTokens, counter, ask, ...summaryLimit, maxOriginChars: input.guards.maxOriginChars,
             sent: { rows: input.guards.microCompaction ? microCompactObservations(asSent, input.guards.microCompaction) : asSent, behind: behindStretch },
             usable: id => input.work.canUseObservation?.(id, wallTimeMs) !== false, reading: sources => { read = sources; },
-            page: (maxTokens, besides) => segments.page({ ...besides.length > 0 ? withBesides(whole, besides) : whole, maxTokens }), pageSources: sourcesShown });
+            pageAlone: request === undefined, page: (maxTokens, besides, told) => segments.page({ ...besides.length > 0 ? withBesides(whole, besides) : whole, ...(told && { older: told }), maxTokens }), pageSources: sourcesShown });
         } finally {
           // A plugin can return an inline snapshot without awaiting the child it started.
           // Close the capability first, then wait for that child's actual charges.
@@ -452,7 +454,7 @@ export function createCompactOnce(parts: {
           windowTokens,
           counter: input.guards.tokenCounter,
           ...(input.guards.continueWhenCompactionFails !== false && { release: (rows: readonly AgentHistoryRecord[]) => releaseHistory({ history: rows, fits: fitsIn(parts, windowTokens),
-            windowTokens, keepTailRatio: input.guards.keepTailRatio, counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens })?.history }),
+            windowTokens, keepTailRatio: input.guards.keepTailRatio, counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens, partsRoom: partsRoomOf(input, windowTokens) })?.history }),
         };
         const built = "raw" in written ? candidateFromCompactionResult({ ...against, ...summaryLimit, cut, older: partitioned.older, olderIndexes: partitioned.olderIndexes,
           maxOriginChars: input.guards.maxOriginChars, raw: written.raw })
