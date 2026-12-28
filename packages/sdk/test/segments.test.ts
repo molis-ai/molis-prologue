@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import { mintRef } from "../src/kernel/core/index.js";
+import type { ModelEvent } from "../src/index.js";
+import { readRecordedStretch } from "../src/index.js";
+import { compactInSegments, withLentKept } from "../src/agent/core/segmented-compaction.js";
+import { assistantToolsRecord, compactionProjection, releasedNote, toolResultRecord, type AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
+import { createConservativeCounter, foldTitles, follows, ledgerRows, projectSnapshotPart, restoreSnapshotParts, splitStretch, stretchName, stretchOf, titleAndText, type HistoryTurn, type LedgerRow } from "../src/context/core/index.js";
+import { projectEntries, recordedConversation } from "../src/session/core/index.js";
+import { segmentWriter } from "./support/segment-writer.js";
+
+type Fact = HistoryTurn["entries"][number];
+const said = (text: string, extra: object = {}): Fact => ({ kind: "user", text, ...extra } as Fact);
+const call = (name: string, callId: string, input: Record<string, unknown> = {}): Fact => ({ kind: "tool-call", name, callId, input });
+const result = (name: string, callId: string, text: string, extra: object = { outcome: "returned" }): Fact => ({ kind: "tool-result", name, callId, text, ...extra } as Fact);
+const reply = (text: string): Fact => ({ kind: "assistant", text });
+const turn = (id: string, entries: readonly Fact[], extra: object = {}): HistoryTurn => ({ runRef: { id }, state: "completed", entries, ...extra });
+/** A step of so many tokens, a character each. */
+const step = (id: string, size: number): Fact[] => [call("read", id), result("read", id, "x".repeat(size))];
+const size = (row: LedgerRow): number => row.record?.source === "tool-result" ? row.record.text.length : 0;
+const spots = (rows: readonly LedgerRow[]) => { const { run, entries } = rows.at(-1)!.spot; return [run, entries]; };
+const cuts = (turns: readonly HistoryTurn[], limits = { shortest: 30, longest: 200 }) => splitStretch(ledgerRows(turns, false), size, limits).map(spots);
+
+describe("切在哪：由账决定", () => {
+  it("一件事一段，到那一轮做完为止", () => {
+    expect(cuts([turn("a", [said("one"), ...step("1", 100)]), turn("b", [said("two"), ...step("2", 100)])])).toEqual([[0, Infinity], [1, Infinity]]);
+  });
+
+  it("太短的和后面一件并成一段；最后一件太短，就并进前面那段；只有一件时自己成一段", () => {
+    const short = (id: string) => turn(id, [said(id), ...step(id, 10)]), long = (id: string) => turn(id, [said(id), ...step(id, 100)]);
+    expect(cuts([short("a"), long("b"), long("c")])).toEqual([[1, Infinity], [2, Infinity]]);
+    expect(cuts([short("a"), short("b"), short("c"), short("d")])).toEqual([[3, Infinity]]);
+    expect(cuts([long("a"), short("b")])).toEqual([[1, Infinity]]);
+    expect(cuts([short("a")])).toEqual([[0, Infinity]]);
+  });
+
+  it("一轮太长时在一次工具调用完整结束的地方切，调用和它的结果不拆开", () => {
+    const parallel = [call("read", "p1"), call("read", "p2"), result("read", "p1", "x".repeat(90)), result("read", "p2", "x".repeat(90))];
+    const pieces = splitStretch(ledgerRows([turn("a", [said("go"), ...step("1", 90), reply("Then."), ...parallel, ...step("3", 90)])], false), size, { shortest: 30, longest: 200 });
+    // Said right before its calls, a reply is part of that step.
+    expect(pieces.map(spots)).toEqual([[0, 3], [0, 8], [0, Infinity]]);
+    for (const piece of pieces) expect(piece.filter((row) => row.record?.text.includes('"tool-call"')).length).toBe(piece.filter((row) => row.record?.source === "tool-result").length);
+    // One step longer than that stays whole.
+    expect(cuts([turn("a", [said("go"), ...step("1", 500), ...step("2", 100)])])).toEqual([[0, 3], [0, Infinity]]);
+  });
+
+  it("人说的话不单独成一段：再长也和后面做的事在一起；后面什么也没有，就和前面的在一起", () => {
+    const words = (id: string, n: number) => said(`${id}${"w".repeat(n)}`), counted = (row: LedgerRow): number => row.record?.text.length ?? 0;
+    const pieces = (turns: readonly HistoryTurn[]) => splitStretch(ledgerRows(turns, false), counted, { shortest: 30, longest: 300 }).map(spots);
+    expect(pieces([turn("a", [words("a", 250), ...step("1", 400)]), turn("b", [words("b", 250)]), turn("c", [words("c", 5), ...step("2", 400)])])).toEqual([[0, Infinity], [2, Infinity]]);
+    expect(pieces([turn("a", [said("go"), ...step("1", 400)]), turn("b", [words("b", 250)])])).toEqual([[1, Infinity]]);
+  });
+
+  it("先找任务板上一步做完的地方；没做成的汇报、只留一句话的汇报都不算", () => {
+    const report = (id: string, state?: string, extra?: object) => [call("board-report", id, state ? { state } : {}), result("board-report", id, "ok", extra)];
+    const long = (done: Fact[]) => [turn("a", [said("go"), ...step("1", 80), ...done, ...step("2", 80), ...step("3", 80)])];
+    expect(cuts(long(report("r", "succeeded")))[0]).toEqual([0, 5]);
+    expect(cuts(long(report("r")))[0]).toEqual([0, 7]);
+    expect(cuts(long(report("r", "running")))[0]).toEqual([0, 7]);
+    expect(cuts(long(report("r", "succeeded", { outcome: "failed" })))[0]).toEqual([0, 7]);
+  });
+});
+
+describe("一段的原文", () => {
+  const texts = (turns: readonly HistoryTurn[], textOf?: Parameters<typeof ledgerRows>[2]) => ledgerRows(turns, false, textOf).flatMap((row) => row.record ? [`${row.record.source}: ${row.record.text}`] : []);
+
+  it("长结果给的是账上的全文；记忆和技能正文不给，只说给过；失败的写明失败", () => {
+    const body = `HEAD ${"y".repeat(9_000)} TAIL`;
+    const rows = texts([turn("a", [said("go"), { kind: "told", items: [{ kind: "memory", memory: "m", version: 1, readMode: "explicit", receiptId: "r" }] },
+      call("read", "1"), result("read", "1", body, { outcome: "returned", rereadable: true, resourceRef: { kind: "resource", id: "big", revision: 1 } }),
+      call("invoke-skill", "2"), result("invoke-skill", "2", "THE METHOD", { outcome: "returned", skillBound: true }), call("write", "3"), result("write", "3", "no", { outcome: "failed", errorCode: "DENIED" })])]);
+    expect(rows).toContain(`tool-result: ${body}`);
+    expect(rows).toContain("tool-result: [failed: DENIED]\nno");
+    expect(rows.join()).not.toContain("THE METHOD");
+    // The same rule the conversation itself goes by: an older ledger does not mark them, and a script may have read one.
+    for (const [name, input] of [["read-skill", {}], ["read-resource", {}], ["run-script", { steps: [{ call: "invoke-skill" }] }]] as const) {
+      expect(texts([turn("a", [call(name, "4", input), result(name, "4", "THE METHOD")])]).join()).not.toContain("THE METHOD");
+    }
+    expect(texts([turn("a", [call("run-script", "4", { steps: [{ call: "read" }] }), result("run-script", "4", "PLAIN")])]).join()).toContain("PLAIN");
+    expect(rows.filter((row) => row.includes("memory"))).toHaveLength(1);
+  });
+
+  it("App 起了名字给的资料照当时的给，写明出自哪一份；撤了的一个字不提", () => {
+    const told = [turn("a", [said("go"), { kind: "told", items: [{ kind: "text", name: "brief", resource: "b", revision: 1, as: "original" }, { kind: "text", name: "gone", resource: "g", revision: 1, as: "original" }] }])];
+    const rows = ledgerRows(told, false, (item) => item.kind === "text" && item.name === "brief" ? "THE BRIEF" : undefined);
+    expect(rows.find((row) => row.record?.text === "THE BRIEF")).toMatchObject({ sources: ["b"], record: { source: "context-data" } });
+    expect(JSON.stringify(rows)).not.toMatch(/gone|"g"/u);
+  });
+
+  it("跑中补的话排在它生效的地方；没读到的不算说过；人贴的长文只给开头，说明还剩多少", () => {
+    const rows = texts([turn("a", [said("go"), call("read", "1"), said("ALSO THIS", { steerId: "s" }), said("NEVER READ", { steerId: "u", unread: true }), result("read", "1", "RAW"), { kind: "steer-applied", steerId: "s" }, reply("Done."), said("A LETTER", { source: "peer", unread: true })])]);
+    expect(rows.map((row) => /RAW|ALSO THIS|Done|NEVER READ|A LETTER|go/u.exec(row)?.[0]).filter(Boolean)).toEqual(["go", "RAW", "ALSO THIS", "Done", "A LETTER"]);
+    const [pasted] = texts([turn("a", [said("z".repeat(5_000))])]);
+    expect(pasted!.length).toBeLessThan(2_200);
+    expect(pasted).toContain("3000 more characters");
+  });
+
+  it("别的会话来的信不会留在对话里，给全文；App 转来、会留下的话只给开头", () => {
+    const long = `LETTER ${"w".repeat(6_000)} END`;
+    const [letter, note] = texts([turn("a", [said(long, { source: "peer" }), said(long, { source: "app" })])]);
+    expect(letter).toContain("END");
+    expect(letter).not.toContain("more characters");
+    expect(note).toContain("more characters");
+  });
+
+  it("说不清做没做成的写入写明没人知道，不说成失败；中断过的那一步不挡住后面切段", () => {
+    const [, , write] = texts([turn("a", [said("go"), call("write", "1"), result("write", "1", "no answer", { outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED" })])]);
+    expect(write).toContain("nobody knows whether this was done");
+    expect(write).not.toContain("[failed");
+    const broken = turn("a", [said("go"), call("write", "1"), { kind: "recovery", text: "recovered" } as Fact, ...step("2", 100), ...step("3", 100), ...step("4", 100)]);
+    expect(cuts([broken]).length).toBeGreaterThan(1);
+  });
+
+  it("还在跑的这一轮也读得到，位置按它自己数的结果换算", () => {
+    const events: ModelEvent[] = [{ type: "prompt", role: "user", text: "go", atMs: 1 }, { type: "tool-call", call: { id: "1", name: "read", input: {} } }, { type: "tool-result", callId: "1", name: "read", text: "RAW ONE", outcome: "returned" },
+      { type: "tool-call", call: { id: "2", name: "read", input: {} } }, { type: "tool-result", callId: "2", name: "read", text: "RAW TWO", outcome: "returned" }];
+    const recorded = recordedConversation([turn("old", [said("before")]), { runRef: { id: "now" }, entries: projectEntries(mintRef("run", "now"), events).entries }]);
+    expect(recorded.spotOf({ through: { results: 1 } })).toEqual({ run: 1, entries: 3 });
+    expect(recorded.spotOf({ runId: "old", through: "end" })).toEqual({ run: 0, entries: Infinity });
+    expect(recorded.spotOf({ runId: "nobody", through: "end" })).toBeUndefined();
+    expect(recorded.rows.at(-1)).toMatchObject({ spot: { run: 1, entries: 5 }, record: { text: "RAW TWO" } });
+  });
+});
+
+describe("入口、标题和存档", () => {
+  const runs = ["7-8f", "b..c:d", "z"];
+
+  it("入口说得清是哪一段，认不出的不认", () => {
+    for (const [after, through] of [[undefined, { run: 0, entries: Infinity }], [{ run: 0, entries: 3 }, { run: 0, entries: 9 }], [{ run: 0, entries: Infinity }, { run: 2, entries: 4 }]] as const) {
+      const name = stretchName(["7-8f", "bcd", "z"], after, through);
+      const from = after === undefined ? { run: 0, entries: 0 } : after.entries === Infinity ? { run: after.run + 1, entries: 0 } : after;
+      expect(stretchOf(name, ["7-8f", "bcd", "z"])).toEqual({ after: from, through });
+    }
+    for (const bad of ["", "7-8f", "7-8f:0..nobody:3", "7-8f:9..7-8f:3", "7-8f:x..z:end", "7-8f:0..z:end..z:end"]) expect(stretchOf(bad, runs)).toBeUndefined();
+  });
+
+  it("按入口打开：分轮列出步骤，结果的正文不在里面", async () => {
+    const ledger: Record<string, ModelEvent[]> = {
+      a: [{ type: "prompt", role: "user", text: "Fix the import", atMs: 1 }, { type: "opening-told", items: [{ kind: "text", name: "brief", resource: "res", revision: 1, as: "original" }] }, { type: "tool-call", call: { id: "1", name: "read", input: { path: "x" } } }, { type: "tool-result", callId: "1", name: "read", text: "SECRET BODY", outcome: "returned" }, { type: "text-delta", text: "Fixed." }, { type: "completed" }],
+      b: [{ type: "prompt", role: "user", text: "And the export", atMs: 1 }, { type: "tool-call", call: { id: "2", name: "write", input: { path: "y" } } }, { type: "tool-result", callId: "2", name: "write", text: "no", outcome: "failed" }, { type: "tool-call", call: { id: "3", name: "write", input: {} } }] };
+    const open = (entry: string) => readRecordedStretch({ entry, runs: ["a", "b"], events: (id) => Promise.resolve(ledger[id]!) });
+    const all = await open("a:0..b:4");
+    expect(all).toEqual([
+      { round: 1, runId: "a", entry: "a:0..a:end", said: ["Fix the import"], given: [{ name: "brief", ref: { kind: "resource", id: "res", revision: 1 } }], replies: ["Fixed."], steps: [{ callId: "1", name: "read", input: { path: "x" }, outcome: "returned" }] },
+      { round: 2, runId: "b", entry: "b:0..b:4", said: ["And the export"], given: [], replies: [], steps: [{ callId: "2", name: "write", input: { path: "y" }, outcome: "failed" }, { callId: "3", name: "write", input: {}, outcome: "unknown" }] }]);
+    expect(JSON.stringify(all)).not.toContain("SECRET BODY");
+    expect((await open(all![1]!.entry))!.map((one) => one.round)).toEqual([2]);
+    expect(await open("a:0..x:4")).toBeUndefined();
+  });
+
+  it("标题行多了，最早的几行收成一行，入口盖住它们全部；收过一次以后要再攒几行才动", () => {
+    const line = (n: number) => ({ rounds: [n, n] as const, entry: `r${n}:0..r${n}:end`, title: `T${n}` });
+    const lines = Array.from({ length: 12 }, (_, n) => line(n + 1));
+    expect(foldTitles(lines)).toBe(lines);
+    const folded = foldTitles([...lines, line(13)]);
+    expect(folded).toHaveLength(8);
+    expect(folded[0]).toEqual({ rounds: [1, 6], of: 6, entry: "r1:0..r6:end" });
+    const again = foldTitles([...folded, line(14), line(15), line(16), line(17), line(18)]);
+    expect(again[0]).toEqual({ rounds: [1, 11], of: 11, entry: "r1:0..r11:end" });
+  });
+
+  it("两段之间隔着没写成的，不算接着", () => {
+    const part = (first: number, last: number, entry: string) => ({ rounds: [first, last] as const, entry });
+    expect(follows(part(1, 2, "a:0..b:end"), part(3, 3, "c:0..c:4"))).toBe(true);
+    expect(follows(part(3, 3, "c:0..c:4"), part(3, 4, "c:4..d:end"))).toBe(true);
+    expect(follows(part(1, 2, "a:0..b:end"), part(4, 4, "d:0..d:end"))).toBe(false);
+    expect(follows(part(3, 3, "c:0..c:4"), part(3, 3, "c:6..c:end"))).toBe(false);
+  });
+
+  it("第一行是标题；只有一段话时开头当标题，那段话一字不少", () => {
+    expect(titleAndText("## Import broke\nThe file was GB18030.")).toEqual({ title: "Import broke", text: "The file was GB18030." });
+    const one = `The import broke because ${"of the encoding ".repeat(20)}`.trim();
+    expect(titleAndText(one).text).toBe(one);
+    expect(titleAndText(one).title.length).toBeLessThan(110);
+  });
+
+  it("存下再读回来一字不差；写坏的整份不用", () => {
+    const parts = [{ kind: "titles", titles: [{ rounds: [1, 2], entry: "a:0..b:end", title: "T", sources: ["s"] }, { rounds: [3, 3], entry: "c:0..c:end" }] }, { kind: "segment", rounds: [4, 4], entry: "d:0..d:end", merged: true, title: "D", text: "body" }, { kind: "page", text: "now" }] as const;
+    const saved = parts.map((part) => projectSnapshotPart(part)), back = restoreSnapshotParts(JSON.parse(JSON.stringify(saved.map((one) => one.part))));
+    expect(back).toEqual(saved);
+    for (const broken of [{ kind: "segment", title: "D", text: "body" }, { kind: "segment", rounds: [0, 1], entry: "e", title: "D", text: "body" }, { kind: "titles", titles: [] }, { kind: "titles", titles: [{ rounds: [1, 1] }] }, { kind: "page", text: " " }]) expect(restoreSnapshotParts([broken])).toBeUndefined();
+  });
+});
+
+describe("放回原位", () => {
+  const compact = (history: AgentHistoryRecord[], recorded: Parameters<typeof compactInSegments>[0]["recorded"], writer: ReturnType<typeof segmentWriter>, page: Parameters<typeof compactInSegments>[0]["page"] = () => Promise.resolve("PAGE"), windowTokens = 40_000, cut = history.length - 2) =>
+    compactInSegments({ history, cut, mend: false, recorded, writing: writer.compactor.segments!, windowTokens, counter: createConservativeCounter(), usable: () => true, reading: () => undefined, ask: {}, page, pageSources: () => [] });
+  const person = (text: string, extra: object): AgentHistoryRecord => ({ kind: "text", role: "user", text, source: "user", preserve: true, sent: true, ...extra });
+
+  it.each([["ask-user", true], ["read", true], ["ask-user", false]] as const)("前面的都丢掉了，这一轮从 %s 开始（还留着那句说明：%s）：补上的段不插进调用和它的结果中间", async (first, noted) => {
+    const taken = (id: string, name: string, results: number): AgentHistoryRecord[] => [assistantToolsRecord("", [{ id, name, input: {} }]),
+      { ...toolResultRecord({ callId: id, name, text: "x".repeat(4_000), ...(name === "read" && { rereadable: true }) }), cursor: { through: { results } }, sent: true }];
+    const facts = (id: string, name: string, extra: object = { outcome: "returned" }) => [call(name, id), result(name, id, "x".repeat(4_000), name === "read" ? { ...extra, rereadable: true } : extra)];
+    const history = withLentKept(compactionProjection([person("do a", { cursor: { runId: "a", through: { entries: 1 } } }), ...noted ? [releasedNote({ runId: "a", through: "end" })] : [], person("do now", { attachHere: true }),
+      ...taken("n1", first, 1), ...taken("n2", "read", 2), ...taken("n3", "read", 3)]));
+    const recorded = recordedConversation([turn("a", [said("do a"), ...facts("a1", "read"), reply("ok")]), { runRef: { id: "now" }, entries: [said("do now"), ...facts("n1", first), ...facts("n2", "read"), ...facts("n3", "read")] }]);
+    const made = await compact(history, recorded, segmentWriter({ limits: { shortest: 0.001 } }));
+    const rows = made.history.map((row) => row.snapshot ? `<${row.snapshot.part.kind}>` : row.kind === "assistant-tools" ? `call ${row.calls[0]!.id}` : row.kind === "tool-result" ? `result ${row.callId}` : row.text);
+    if (noted) expect(rows.slice(0, 3)).toEqual(["do a", "<segment>", "do now"]);
+    expect(rows).toContain("<segment>");
+    for (const [at, row] of rows.entries()) if (row.startsWith("call")) expect(rows[at + 1]).toBe(row.replace("call", "result"));
+    expect(rows.includes("call n1")).toBe(first === "ask-user");
+  });
+
+  it("丢掉的那几轮里只有人说的话：没有什么没读到，也不写段", async () => {
+    const writer = segmentWriter(), told: unknown[] = [];
+    const history = withLentKept(compactionProjection([person("do a", { cursor: { runId: "a", through: { entries: 1 } } }), releasedNote({ runId: "a", through: "end" }), person("do now", { attachHere: true })]));
+    await compact(history, recordedConversation([turn("a", [said("do a")]), { runRef: { id: "now" }, entries: [said("do now")] }]), writer, (_, besides) => { told.push(...besides); return Promise.resolve("PAGE"); }, 40_000, 2);
+    expect(told).toEqual([]);
+    expect(writer.stretches).toHaveLength(0);
+  });
+
+  it("有长有短的很多段一起写：长的按份收短，短的也不低于最低长度", async () => {
+    const writer = segmentWriter({ limits: { leastTokens: 400 } }), windowTokens = 128_000;
+    const turns = Array.from({ length: 14 }, (_, at) => turn(`r${at}`, [said(`do ${at}`), ...step(`s${at}`, at % 2 ? 16_000 : 90_000), reply("ok")]));
+    const history = turns.flatMap((one, at): AgentHistoryRecord[] => [person(`do ${at}`, { cursor: { runId: one.runRef.id, through: { entries: 1 } } }), { kind: "text", role: "assistant", text: "ok", source: "assistant", sent: true, cursor: { runId: one.runRef.id, through: "end" } }]);
+    await compact(history, recordedConversation(turns), writer, undefined, windowTokens, history.length);
+    const asked = writer.stretches.map((request) => request.maxTokens);
+    expect(asked).toHaveLength(14);
+    expect(Math.min(...asked)).toBe(400);
+    expect(Math.max(...asked)).toBeGreaterThan(400);
+    expect(asked.reduce((sum, one) => sum + one, 0)).toBeLessThan(windowTokens * 0.1);
+  });
+});

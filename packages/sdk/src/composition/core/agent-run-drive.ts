@@ -13,7 +13,7 @@ import { createAuditProjection } from "../../observability/core/index.js";
 import { armBoundedTimeout, createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
-import { sessionCommands, createSession, isTerminalEventType, isTerminalRunState, type RunDriver } from "../../session/core/index.js";
+import { sessionCommands, createSession, isTerminalEventType, isTerminalRunState, projectEntries, type RunDriver } from "../../session/core/index.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint, type RunThinking } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
@@ -64,6 +64,8 @@ export async function driveAgentRun(
     | "beforeCompaction"
     | "runMemory"
     | "checkpoint"
+    | "ownPack"
+    | "recorded"
     | "rootRef"
     | "heldCompactor"
     | "compactAboveTokens"
@@ -441,6 +443,8 @@ export async function driveAgentRun(
           },
         },
         guards: {
+          // 账上有的不一定都给模型看过：换过角色，前一个角色看到的不一定都交了过来；App 自己打包的，也可能隐去一部分。这两种都照窗口里有的写一份整的。
+          recorded: async () => launch.ownPack || runCells.character !== initialRole ? undefined : await launch.recorded({ runRef: ctx.runRef, entries: projectEntries(ctx.runRef, ctx.events()).entries }),
           tokenCounter, checkMemory: memoryContext.checkBeforeCompaction, refreshMemory: memoryContext.refresh,
           control,
           // 点了名单就只跑那几条。不点就是全跑。

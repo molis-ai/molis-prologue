@@ -10,7 +10,7 @@ import {
   errorFromUnknown,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import { createConservativeCounter, microCompactObservations } from "../../context/core/index.js";
+import { createConservativeCounter, microCompactObservations, type ContextCompactionResult } from "../../context/core/index.js";
 import { paramsForTarget, type ModelTarget, type UsageReceipt, type WireMessage } from "../../model/core/index.js";
 import type { RunBudget } from "./budget.js";
 import {
@@ -21,16 +21,19 @@ import {
   toldIn,
   firstUnseen,
   givenOnce,
+  modelVisibleUtf8Bytes,
   windowTokensUsed,
   compactionProjection,
   compactTailCut,
   partitionCompactible,
   recordsToSum,
+  settleCandidate,
   toCompactionRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
 import { prefixSummary } from "./model-dialogue.js";
 import { releaseHistory } from "./release-history.js";
+import { behindStretches, compactInSegments, isTorn, withBesides, withLentKept } from "./segmented-compaction.js";
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { hasThinking, type RunThinking } from "./thinking.js";
 import { observationLoss, refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
@@ -124,6 +127,7 @@ async function prepareCompaction(
   onHistoryRewritten: () => void,
   refreshThinking: () => Promise<void>,
   fits: (rows: readonly AgentHistoryRecord[]) => boolean,
+  segmented: { readonly mend: boolean; readonly length: (rows: readonly AgentHistoryRecord[]) => number } | undefined,
 ) {
   const cancelled = () =>
     input.run.isCancelled() ||
@@ -141,27 +145,33 @@ async function prepareCompaction(
   }
   if (cancelled()) return { status: "cancelled" } as const;
   // What came since the last request is given as it is, and named only once the model has had it. Not where that would leave the answer no room.
-  const named = compactionProjection(history), unused = unusedFrom(history);
+  // A mend takes nothing that came since: long results stay as they were given.
+  const named = segmented?.mend ? compactionProjection(history, 0, 0) : compactionProjection(history), unused = unusedFrom(history);
   const given = named.some((row, at) => at >= unused && row.text !== history[at]!.text) ? compactionProjection(history, 0, unused) : named;
   const projected = given === named || fits(given) ? given : named;
   // A single large round can have an addressable result but no older rounds.
   // Publish only the reversible observation projection, never a partial summary.
+  // What a stretch is written from is what the references stand for: against that it has to be short, not against the references.
+  // The page is asked for behind the last request, as that request was: named, it would be another one, and read at full price.
+  const length = segmented?.length(history), asSent = segmented && [...history];
   const referenced = putReferences(history, projected);
   if (referenced) onHistoryRewritten();
   for (const [at, row] of projected.entries()) if (row.text !== named[at]!.text) for (const one of [row, history[at]!]) Object.assign(one, { [givenOnce]: true });
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
   // What goes into a summary is chosen as if all were named: a long result nobody has read yet pushes nothing earlier out.
   // Once they had to be named after all, the last step holds nothing back any more.
-  const cut = Math.min(projected === named ? firstUnseen(history) : unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
+  const tail = segmented?.mend ? 0 : Math.min(projected === named ? firstUnseen(history) : unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
+  // What came back in front of a stretch that stands is taken again with the rest.
+  const cut = segmented ? Math.max(tail, behindStretches(projected)) : tail, taking = segmented ? withLentKept(projected) : projected;
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
-  const partitioned = partitionCompactible({ history: projected, cut });
-  if (partitioned.older.length < 1) return unchanged;
+  const partitioned = partitionCompactible({ history: taking, cut });
+  if (partitioned.older.length < 1 && !(segmented && isTorn(taking))) return unchanged;
   if (cancelled()) return { status: "cancelled" } as const;
   input.run.usage.assertCanDispatch();
   budget.assertCanDispatch(await input.run.now());
-  return { status: "ready", cut, partitioned, projected, unchanged } as const;
+  return { status: "ready", cut, partitioned, projected: taking, unchanged, length, asSent } as const;
 }
 
 type CompactionParts = Parameters<typeof createCompactOnce>[0];
@@ -191,11 +201,11 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
     const next = releaseHistory({ history, fits: fitsIn(parts, limit ?? windowTokens), windowTokens, keepTailRatio: input.guards.keepTailRatio,
       counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens, observed: limit !== undefined });
     if (next === undefined) return "kept";
-    const covered = coveredBy(history, next.history);
+    const covered = coveredBy(history, next.history), released = next.history.some(record => record.released);
     if (publish) {
       const snapshots = next.history.filter(record => record.snapshot);
       try {
-        await publish({ covered, told: toldIn(next.history), released: true, parts: partsIn(next.history),
+        await publish({ covered, told: toldIn(next.history), ...(released && { released: true as const }), parts: partsIn(next.history),
           volatile: snapshots.some(record => record.memory || record.skillAccess) }, () => {
           if (halted()) throw createPrologueError("CANCELLED", "The checkpoint is no longer current.");
         });
@@ -230,7 +240,7 @@ export function createCompactOnce(parts: {
   readonly visibleTokens: () => number;
   readonly thinking: RunThinking | undefined;
   readonly refreshThinking: () => Promise<void>;
-}): (observed?: boolean, refused?: boolean) => Promise<CompactOnceResult> {
+}): (observed?: boolean, refused?: boolean, mend?: boolean) => Promise<CompactOnceResult> {
   const {
     input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish, thinking, refreshThinking,
   } = parts;
@@ -247,20 +257,23 @@ export function createCompactOnce(parts: {
    * `observed`：按现在这段历史有多长留尾，不按窗口。对方说放不下（窗口的数不可信）、人点了「现在就整理」
    * （窗口还很空，按窗口留尾就什么也不动）时用它。
    * `refused`：刚发出去的那一份对方说放不下，里面有模型还没看过的结果，也一样换成引用。
+   * `mend`：有一段摘要或「现在的情况」的来源收回了。只补上缺的，新来的一行都不收，补完变长也算数。
    */
-  const compactOnce = async (observed = false, refused = false): Promise<CompactOnceResult> => {
+  const compactOnce = async (observed = false, refused = false, mend = false): Promise<CompactOnceResult> => {
     const summaryLimit = input.guards.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: input.guards.maxSummaryBytes };
     const compactor = input.guards.compactor;
     if (compactor === undefined) {
       return { status: "skipped" };
     }
+    const recorded = compactor.segments && await input.guards.recorded?.(), segments = recorded && compactor.segments;
+    if (mend && !segments) return { status: "skipped" };
     const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
     }, refreshThinking, rows => {
       if (refused) return false;
       const answer = paramsForTarget(input.recipe.start, state.currentTarget).maxOutputTokens ?? Math.ceil(windowTokens * ANSWER_ROOM);
       return fitsIn(parts, windowTokens - answer)(rows);
-    });
+    }, segments && { mend, length: rows => modelVisibleUtf8Bytes(prefix(), rows, input.recipe.toolSpecs()) });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);
@@ -316,6 +329,8 @@ export function createCompactOnce(parts: {
     const hasReferences = references.length > 0;
     const memory = summarized.filter(record => record.memory !== undefined);
     let lostSource = false;
+    /** What the stretches are written from: the ledger holds more than what this window still shows. */
+    let read: readonly string[] = [];
     const assertSources = async () => {
       if (passSignal.aborted) throw createPrologueError("CANCELLED", "The summary has ended.");
       const checkMemory = memory.length ? await input.guards.checkMemory?.(
@@ -328,7 +343,7 @@ export function createCompactOnce(parts: {
         input.run.usage.assertCanDispatch();
         budget.assertCanDispatch(now);
         checkMemory?.();
-        if (references.some(record => observationLoss(input, record, now.wallTimeMs))) {
+        if (references.some(record => observationLoss(input, record, now.wallTimeMs)) || (input.work.canUseObservation && read.some(id => !input.work.canUseObservation!(id, now.wallTimeMs)))) {
           lostSource = true;
           throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn during compaction.");
         }
@@ -338,8 +353,9 @@ export function createCompactOnce(parts: {
       current();
       return current;
     };
+    type Written = { readonly raw: ContextCompactionResult } | Awaited<ReturnType<typeof compactInSegments>>;
     const work = Promise.resolve()
-      .then(async () => {
+      .then(async (): Promise<Written | undefined> => {
         if (settled !== undefined || halted()) return;
         try {
           input.run.assertCurrent?.();
@@ -379,7 +395,7 @@ export function createCompactOnce(parts: {
           current();
           return current;
         };
-        const request = quotable === undefined ? undefined : prefixSummary(input, state, prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertQuoted);
+        const request = quotable === undefined ? undefined : prefixSummary(input, state, prepared.asSent ?? prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertQuoted);
         let outstanding: Promise<string | undefined> | undefined;
         const summarizeWithPrefix: typeof request = request && (args => {
           if (passSignal.aborted || outstanding) return Promise.resolve(undefined);
@@ -388,18 +404,22 @@ export function createCompactOnce(parts: {
           void outstanding.catch(() => undefined);
           return outstanding;
         });
+        const ask = { assertSources, reportUsage: usage.report, signal: passSignal,
+          fitsWindow: (system: string, user: string) => counter.count(`${system}\n${user}`).tokens <= windowTokens };
+        const whole = {
+          ...(summarizeWithPrefix && { summarizeWithPrefix }),
+          ...summaryLimit,
+          older: olderView,
+          ...ask,
+          ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
+          ...(retainedView.length < 1 ? {} : { retained: retainedView }),
+        };
         try {
-          return await compactor({
-            ...(summarizeWithPrefix && { summarizeWithPrefix }),
-            ...summaryLimit,
-            older: olderView,
-            fitsWindow: (system, user) => counter.count(`${system}\n${user}`).tokens <= windowTokens,
-            assertSources,
-            reportUsage: usage.report,
-            signal: passSignal,
-            ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
-            ...(retainedView.length < 1 ? {} : { retained: retainedView }),
-          });
+          if (!segments) return { raw: await compactor(whole) };
+          const { wallTimeMs } = await input.run.now();
+          return await compactInSegments({ history: prepared.projected, cut, mend, recorded: recorded!, writing: segments, windowTokens, counter, ask, ...summaryLimit,
+            usable: id => input.work.canUseObservation?.(id, wallTimeMs) !== false, reading: sources => { read = sources; },
+            page: (maxTokens, besides) => segments.page({ ...besides.length > 0 ? withBesides(whole, besides) : whole, maxTokens }), pageSources: sourcesShown });
         } finally {
           // A plugin can return an inline snapshot without awaiting the child it started.
           // Close the capability first, then wait for that child's actual charges.
@@ -407,31 +427,29 @@ export function createCompactOnce(parts: {
           await outstanding?.catch(() => undefined);
         }
       })
-      .then(async (raw) => {
+      .then(async (written) => {
         if (lostSource || (hasReferences && await refreshObservations(input, [...prepared.projected]))) {
           settle({ status: "skipped" });
           return;
         }
         if (settled !== undefined) return;
-        if (halted()) { settle({ status: "cancelled" }); return; }
+        if (halted() || !written) { settle({ status: "cancelled" }); return; }
         input.run.assertCurrent?.();
-        const built = candidateFromCompactionResult({
+        const against = {
           history: prepared.projected,
           prefix: prefix(),
-          cut,
-          older: partitioned.older,
-          olderIndexes: partitioned.olderIndexes,
           tools: input.recipe.toolSpecs(),
           windowTokens,
-          maxOriginChars: input.guards.maxOriginChars,
-          ...summaryLimit,
-          raw,
           counter: input.guards.tokenCounter,
-          ...(input.guards.continueWhenCompactionFails !== false && { release: rows => releaseHistory({ history: rows, fits: fitsIn(parts, windowTokens),
+          ...(input.guards.continueWhenCompactionFails !== false && { release: (rows: readonly AgentHistoryRecord[]) => releaseHistory({ history: rows, fits: fitsIn(parts, windowTokens),
             windowTokens, keepTailRatio: input.guards.keepTailRatio, counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens })?.history }),
-        });
+        };
+        const built = "raw" in written ? candidateFromCompactionResult({ ...against, ...summaryLimit, cut, older: partitioned.older, olderIndexes: partitioned.olderIndexes,
+          maxOriginChars: input.guards.maxOriginChars, raw: written.raw })
+          // Refused for its length, the request may not come back longer: what was let go waits for the next compaction.
+          : settleCandidate({ ...against, next: written.history, replaced: partitioned.older.length, mends: written.fills && !refused, ...(prepared.length !== undefined && { before: prepared.length }) });
         if (built.kind === "skip") { settle({ status: "skipped" }); return; }
-        const sources = sourcesShown(), accepted = madeFrom(built.history, sources, skillAccess);
+        const sources = "raw" in written ? sourcesShown() : written.sources, accepted = "raw" in written ? madeFrom(built.history, sources, skillAccess) : built.history;
         if (publish) {
           const lastCheck = hasReferences || sources.length > 0 ? (await input.run.now()).wallTimeMs : 0;
           const covered = coveredBy(prepared.projected, built.history);

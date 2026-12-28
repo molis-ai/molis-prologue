@@ -340,6 +340,21 @@ describe("存下的每份摘要各有位置和来源", () => {
     expect(reads(await open())).toEqual(["ask a", "SUMMARY-a", "ask b", "ask c", "SUMMARY-c", ...whole("d")]);
   });
 
+  it("「现在的情况」替下的不是哪一段：来源收回就只拿掉它；还作数时始终排在最后，不影响旁边的段作废", async () => {
+    const segment = (id: string, source: string) => ({ part: { kind: "segment" as const, rounds: [1, 1] as const, entry: `${id}:0..${id}:end`, title: "T", text: `SUMMARY-${id}` }, place: { runId: id, through: "end" as const }, sources: [source] });
+    const page = (sources: readonly string[]) => ({ part: { kind: "page" as const, text: "NOW" }, place: { runId: "b", through: "end" as const }, sources });
+    const kindsLeft = async (sources: readonly string[], gone: string) => {
+      const checkpoint = await (await saved({ parts: [segment("a", "x"), segment("b", "y"), page(sources)], covered: three.covered.slice(0, 2) })).open();
+      checkpoint.forget(id => id !== gone);
+      return [checkpoint.snapshot?.parts.map(one => one.part.kind === "segment" ? one.part.text : one.part.kind), checkpoint.snapshot?.covered.map(one => one.runId)];
+    };
+    expect(await kindsLeft(["x", "y", "z"], "none")).toEqual([["SUMMARY-a", "SUMMARY-b", "page"], ["a", "b"]]);
+    expect(await kindsLeft(["x", "y", "z"], "z")).toEqual([["SUMMARY-a", "SUMMARY-b"], ["a", "b"]]);
+    expect(await kindsLeft(["x", "y"], "x")).toEqual([["SUMMARY-b"], ["b"]]);
+    // Standing at the place of the last part, it does not make that part's stretch open.
+    expect(await kindsLeft([], "x")).toEqual([["SUMMARY-b", "page"], ["b"]]);
+  });
+
   it("说不出位置的一份作废，就整份从原始记录读；不作废照用，排在盖住的那一段最后", async () => {
     const { open } = await saved({ parts: [part("SUMMARY-a", undefined, ["x"]), part("SUMMARY-b", "b", ["y"])], covered: three.covered.slice(0, 2) });
     expect(reads(await open())).toEqual(["ask a", "ask b", "SUMMARY-a", "SUMMARY-b", ...whole("c"), ...whole("d")]);

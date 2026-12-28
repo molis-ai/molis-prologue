@@ -1,4 +1,4 @@
-import { reachDepth, restoreSnapshotParts, type PlacedPart, type RunReach, type StandingPart } from "../../context/core/index.js";
+import { ledgerRows, projectSnapshotPart, reachDepth, restoreSnapshotParts, type HistoryTurn, type PlacedPart, type RecordedConversation, type RunReach, type SnapshotPart, type StandingPart, type StretchTitle, withoutTitle } from "../../context/core/index.js";
 import { writtenBy } from "./conversation.js";
 import { RUN_KIND, runRecordId } from "./records.js";
 import { readPersistedRun } from "./run-journal.js";
@@ -24,7 +24,8 @@ export interface SessionCheckpoint {
   readonly snapshot: WorkingSnapshot | undefined;
   /**
    * A part made from an output that may no longer be used goes, and what it stood for is read from the recorded turns again. The other
-   * parts stay. With none left, or where it cannot be told what a part stood for, everything is.
+   * parts stay. With none left, or where it cannot be told what a part stood for, everything is. A title line only loses its title,
+   * and the page on where things stand stood for no rows: it goes by itself.
    */
   forget(usable: (source: string) => boolean): void;
   replace(
@@ -63,6 +64,20 @@ function inEntries(reach: RunReach, entries: Entries): RunReach | undefined {
   return last < 0 ? undefined : { entries: last + 1 };
 }
 
+/** The conversation as it was recorded, for summaries that are written from it. The last turn has no state while it is still going on. `textOf`: see `ledgerRows`. */
+export function recordedConversation(turns: readonly (Omit<HistoryTurn, "state"> & { readonly state?: string })[], textOf?: Parameters<typeof ledgerRows>[2]): RecordedConversation {
+  const runs = turns.map(turn => turn.runRef.id), last = turns.at(-1), running = last !== undefined && last.state === undefined;
+  return {
+    runs,
+    rows: ledgerRows(turns.map(turn => ({ ...turn, state: turn.state ?? "running" })), running, textOf),
+    spotOf({ runId, through }) {
+      const run = runId === undefined ? running ? runs.length - 1 : -1 : runs.indexOf(runId);
+      const reach = run < 0 ? undefined : inEntries(through, turns[run]!.entries);
+      return reach && { run, entries: reachDepth(reach) };
+    },
+  };
+}
+
 /** A later compaction may take a row from in front of an earlier one's cut: that does not bring back what is gone behind it. */
 function further(one: RunReach | undefined, next: RunReach): RunReach {
   if (one === undefined || next === "end") return next;
@@ -92,6 +107,12 @@ function withoutLost(snapshot: WorkingSnapshot, lost: ReadonlySet<StandingPart>,
     const all = [...item.open ?? [], ...open.map(one => ({ ...(one.after > 0 && { after: reachOf(one.after) }), through: reachOf(one.through) }))];
     return [{ ...item, ...(all.length > 0 && { open: all }) }];
   }) };
+}
+
+/** The list stands as long as its lines do. What it was made from is what the titles left in it were made from. */
+function withoutLostTitles({ sources: _sources, part, ...one }: StandingPart, titles: readonly StretchTitle[]): StandingPart {
+  const sources = [...new Set(titles.flatMap(title => title.sources ?? []))];
+  return { ...one, ...projectSnapshotPart({ ...part, kind: "titles", titles } as SnapshotPart), ...(sources.length > 0 && { sources }) };
 }
 
 type Saved = { covered: readonly Coverage[]; stands: readonly { readonly part: unknown; readonly place?: { readonly runId: string; readonly through: RunReach }; readonly sources?: readonly string[] }[]; released?: true; parentRunId: string; anchorSeq: number };
@@ -163,9 +184,13 @@ export async function openSessionCheckpoint(input: {
   return {
     get snapshot() { return snapshot; },
     forget(usable) {
-      const lost = new Set(snapshot?.parts.filter(one => one.sources?.some(id => !usable(id))));
-      if (!snapshot || lost.size < 1) return;
-      snapshot = withoutLost(snapshot, lost, turns!.map(turn => turn.runRef.id));
+      const isLost = (one: { readonly sources?: readonly string[] }): boolean => one.sources?.some(id => !usable(id)) === true;
+      if (!snapshot?.parts.some(one => isLost(one) || (one.part.kind === "titles" && one.part.titles.some(isLost)))) return;
+      const page = snapshot.parts.filter(one => one.part.kind === "page" && !isLost(one)), parts = snapshot.parts.flatMap(one => one.part.kind === "page" ? [] : one.part.kind !== "titles" ? [one]
+        : [withoutLostTitles(one, one.part.titles.map(title => isLost(title) ? withoutTitle(title) : title))]);
+      const lost = new Set(parts.filter(isLost));
+      const left = lost.size < 1 ? { ...snapshot, parts } : withoutLost({ ...snapshot, parts }, lost, turns!.map(turn => turn.runRef.id));
+      snapshot = left && { ...left, parts: [...left.parts, ...page] };
       coverage = new Map(snapshot?.covered.map(item => [item.runId, item]));
     },
     async replace(parentRunId, anchorSeq, next, beforeDispatch) {

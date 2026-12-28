@@ -171,7 +171,7 @@ const HISTORY_SOURCES: readonly ConversationHistorySource[] = [
 /** 调用没有已记录结果时，入模用的那句。不把它说成失败或成功。 */
 export const NO_RECORDED_TOOL_RESULT = "No recorded result.";
 
-type HistoryTurn = {
+export type HistoryTurn = {
   readonly runRef: { readonly id: string };
   readonly state: string;
   readonly errorCode?: string;
@@ -239,6 +239,15 @@ function dataMessage(
   };
 }
 
+/** Older Session packages do not carry provenance flags. Built-in Skill results are scoped to the original Run regardless of their event version. */
+export function isSkillBound(entry: Extract<HistoryFact, { kind: "tool-result" }>, input: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (entry.skillBound || entry.name === "invoke-skill" || entry.name === "read-skill" || entry.name === "find-skills") return true;
+  if (entry.observationIds?.length) return false;
+  if (entry.name === "read-resource" || entry.name === "grep-resource") return true;
+  return entry.name === "run-script" && (!Array.isArray(input?.steps) || input.steps.some(step => !step || typeof step !== "object" ||
+    ["run-script", "invoke-skill", "read-skill", "find-skills", "read-resource", "grep-resource"].includes(step.call)));
+}
+
 /** 装配层交来的一轮，压成进包的历史条目。旧聚合字段不入模。 */
 export const DISCOVERY_OBSERVATION = "Use the current tool declarations for available matches and their exact parameters.";
 
@@ -290,6 +299,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   const notice = turns.flatMap(turn => turn.entries.flatMap(entry => entry.kind === "told" ? entry.items.filter(item => item.kind === "runtime") : [])).at(-1);
   /** Where the covered stretch ends, and where each part goes: behind the last row taken up to its place, so the lines before it never move. */
   let coveredEnd = 0;
+  let coveredThrough: HistoryPlace | undefined;
   const parts = tracking?.snapshot?.parts ?? [], standsAt = new Map<StandingPart, number>();
   // Of a memory only what holds now is ever read, where it was last told: an older telling that reads as nothing was not withdrawn.
   const again = toldAgain(turns, tracking?.snapshot?.covered, item => item.kind === "memory" || (tracking?.told?.(item) ?? []).length > 0);
@@ -303,9 +313,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     let lasting = false;
     /** Something in this step has no known end, or is the person's own answer: it is kept word for word. */
     let whole = false;
-    const waiting = new Map<string, { name: string; callId: string; count: number; input: unknown }>();
+    const waiting = new Map<string, { name: string; callId: string; count: number; input: Readonly<Record<string, unknown>> }>();
     const keyOf = (entry: { name: string; callId: string }) => JSON.stringify([entry.name, entry.callId]);
-    const scopedScripts = new Set<string>();
     const same = tracking?.sameWriting;
     function finishRound() {
       if (batch < 0) return;
@@ -329,7 +338,6 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
           ...(tracking && lasting && !whole && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt, ...(receiptWithdrawn !== undefined && { receiptWithdrawn }) }) }) };
       }
       orphan = false;
-      scopedScripts.clear();
       lasting = false;
       whole = false;
       batch = -1;
@@ -404,13 +412,6 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         const key = keyOf(entry);
         const prior = waiting.get(key);
         if (prior) whole = true;
-        if (entry.name === "run-script") {
-          const steps = entry.input.steps;
-          if (!Array.isArray(steps) || steps.some(step => !step || typeof step !== "object" ||
-            ["run-script", "invoke-skill", "read-skill", "find-skills", "read-resource", "grep-resource"].includes(step.call))) {
-            scopedScripts.add(entry.callId);
-          }
-        }
         waiting.set(key, { name: entry.name, callId: entry.callId, count: (prior?.count ?? 0) + 1, input: entry.input });
         out.push(
           { ...dataMessage(origin, "context-data", {
@@ -426,11 +427,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const key = keyOf(entry);
       const pending = waiting.get(key);
       if (batch < 0) batch = out.length;
-      // Older Session packages do not carry provenance flags. Built-in Skill
-      // results are scoped to the original Run regardless of their event version.
-      const skillBound = entry.skillBound || entry.name === "invoke-skill" || entry.name === "read-skill" || entry.name === "find-skills" ||
-        (!entry.observationIds?.length && (entry.name === "read-resource" || entry.name === "grep-resource" ||
-          (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !pending))));
+      const skillBound = isSkillBound(entry, pending?.input);
       const failed = entry.outcome === "failed";
       if (!entry.rereadable) lasting = true;
       if (!pending) orphan = true;
@@ -506,6 +503,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       if (!item.toolRound && !item.told && i - start >= letters && i < read && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
     if (reach) {
+      coveredThrough = { runId, through: reach.through };
       let at = start;
       let taken = -1;
       const cutShort = new Set<string>();
@@ -540,7 +538,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     const standsIn: { readonly at: number; readonly row: TrackedHistoryMessage }[] = parts.map(one => ({ at: standsAt.get(one) ?? coveredEnd,
       row: { role: "user", text: one.visible, origin: "compaction", source: "cross-session", snapshot: one.part,
         ...(one.place && { place: one.place }), ...(one.sources && { observationIds: one.sources }) } }));
-    if (tracking.snapshot.released || !parts.length) standsIn.push({ at: coveredEnd, row: { ...dataMessage("compaction", "runtime", RELEASED_NOTE), released: true } });
+    if (tracking.snapshot.released || !parts.length) standsIn.push({ at: coveredEnd, row: { ...dataMessage("compaction", "runtime", RELEASED_NOTE), released: true, ...(coveredThrough && { place: coveredThrough }) } });
     // From the last to the first: what goes in does not move the places before it.
     for (const { at, row } of standsIn.sort((one, next) => one.at - next.at).reverse()) out.splice(at, 0, row);
     return Object.freeze(foldReceipts(out, count => ({ ...dataMessage("compaction", "runtime", foldedReceiptsFact(count)), preserve: true, folded: count })));

@@ -9,6 +9,7 @@ import { isReceiptLine, TAKEN_BACK_RESULT, WITHDRAWN_OUTPUT, type ContextMemoryR
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, shownExcerpt, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
+import { withoutLostTitles } from "./segmented-compaction.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 import { sourceName } from "./thinking-carry.js";
 
@@ -155,7 +156,13 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     }
     changed = true;
     // A summary goes with what it was made from. The stretch it stood for is gone too, and is said to be.
-    if (record.snapshot) { history[kept++] = releasedNote(record.place); continue; }
+    if (record.snapshot) {
+      // The page stood for no rows, and a list of titles only loses the ones that were made from it. A stretch is written again, from
+      // its records and without what was withdrawn, before the next request goes out (`isTorn`).
+      const { kind } = record.snapshot.part, titles = withoutLostTitles(record, id => input.work.canUseObservation?.(id, wallTimeMs) !== false);
+      if (kind !== "page") history[kept++] = titles ?? releasedNote(record.place, kind === "segment");
+      continue;
+    }
     if (record.told) continue;
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;

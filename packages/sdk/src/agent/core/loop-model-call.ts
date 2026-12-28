@@ -37,6 +37,7 @@ import { frontsOf, projectDialogue } from "./model-dialogue.js";
 
 import { refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
 import { isToldText } from "./opening-told.js";
+import { isTorn } from "./segmented-compaction.js";
 import { leaveUnbound, thoughtOver } from "./thinking.js";
 
 /** 对方说放不下时，下一次最多送刚才那一份的多少。 */
@@ -99,8 +100,11 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     // 人点了「现在就整理」：不等装满。
     const asked = input.guards.control.takeCompactionRequest();
     let mayRelease = true;
-    if (full || asked) {
-      const compacted = await compactOnce(!full);
+    // 一段摘要或「现在的情况」的来源收回了：先补上再发。补不成就照现在这样发，等下一次压缩，不每一步都再试。
+    const mend = !full && !asked && state.mendGivenUp !== true && input.guards.compactor?.segments !== undefined && isTorn(history);
+    if (full || asked || mend) {
+      const compacted = await compactOnce(!full, false, mend);
+      state.mendGivenUp = isTorn(history);
       if (compacted.status === "cancelled") {
         concludeHalt(turnState.pending, false);
         return;

@@ -142,6 +142,7 @@ ConditionCheckers
 ConditionObservation
 ContextCompactionExcerpt
 ContextCompactionRecord
+ContextCompactionRequest
 ContextCompactionResult
 ContextCompactionSource
 ContextCompactor
@@ -238,6 +239,7 @@ DEFAULT_PROBE_MAX_TOKENS
 DEFAULT_QUERY_LIMITS
 DEFAULT_REMINDER_LIMITS
 DEFAULT_RESOURCE_LIMITS
+DEFAULT_SEGMENT_LIMITS
 DEFAULT_SOURCE_LIMITS
 DEFAULT_SUBAGENT_LIMITS
 DEFAULT_TODO_LIMITS
@@ -791,6 +793,7 @@ readElicitRequest
 readExport
 readMcpPrompt
 readMcpResource
+readRecordedStretch
 readReportedUsage
 ReadResource
 readResultBlock
@@ -803,6 +806,8 @@ RecallResult
 Recipe
 RecipeRun
 RecipeStep
+RecordedRound
+RecordedStep
 RecordHeader
 redactAuditEntry
 redactDriverError
@@ -902,6 +907,8 @@ SecretFinding
 SecretIngress
 SecretPattern
 SecretTokenShape
+SegmentLimits
+SegmentWriting
 SelectAdapter
 selectInstructions
 SelectSpeechAdapter
@@ -995,6 +1002,7 @@ StorageWriteContext
 StorageWriteEntry
 StorageWriteOperation
 StoredMemory
+StretchRequest
 StructuredMode
 StructuredRequest
 SubagentAuthority
@@ -1729,6 +1737,7 @@ export interface AgentLoopInput {
         }> | undefined;
         readonly beforeCompaction?: (signal: AbortSignal) => Promise<import("../../memory/core/index.js").MemoryFormationResult["outcome"]>;
         readonly compactor?: ContextCompactor;
+        readonly recorded?: () => Promise<import("../../context/core/index.js").RecordedConversation | undefined>;
         readonly tokenCounter?: TokenCounter;
         readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void | (() => void)>;
         readonly refreshMemory?: (messages: readonly MemoryMessageProjection[], signal?: AbortSignal) => Promise<readonly ContextMemoryReference[]>;
@@ -3642,16 +3651,8 @@ export interface ContextCompactionRecord {
     readonly origin?: string;
 }
 
-context/core/compaction.d.ts :: ContextCompactionResult
-export type ContextCompactionResult = string | {
-    readonly excerpts: readonly ContextCompactionExcerpt[];
-};
-
-context/core/compaction.d.ts :: ContextCompactionSource
-export type ContextCompactionSource = (typeof COMPACTION_SOURCES)[number];
-
-context/core/compaction.d.ts :: ContextCompactor
-export type ContextCompactor = (input: {
+context/core/compaction.d.ts :: ContextCompactionRequest
+export interface ContextCompactionRequest {
     readonly older: readonly ContextCompactionRecord[];
     readonly signal?: AbortSignal;
     readonly fitsWindow?: (system: string, user: string) => boolean;
@@ -3668,7 +3669,21 @@ export type ContextCompactor = (input: {
         readonly callId: string;
         readonly receipt: UsageReceipt;
     }) => Promise<void>;
-}) => Promise<ContextCompactionResult>;
+}
+
+context/core/compaction.d.ts :: ContextCompactionResult
+export type ContextCompactionResult = string | {
+    readonly excerpts: readonly ContextCompactionExcerpt[];
+};
+
+context/core/compaction.d.ts :: ContextCompactionSource
+export type ContextCompactionSource = (typeof COMPACTION_SOURCES)[number];
+
+context/core/compaction.d.ts :: ContextCompactor
+export interface ContextCompactor {
+    (input: ContextCompactionRequest): Promise<ContextCompactionResult>;
+    readonly segments?: SegmentWriting;
+}
 
 context/core/compaction.d.ts :: DEFAULT_CONTEXT_WINDOW_TOKENS
 DEFAULT_CONTEXT_WINDOW_TOKENS = 120000
@@ -3718,6 +3733,15 @@ export declare function microCompactObservations<T extends MicroCompactible>(rec
 context/core/compaction.d.ts :: renderContextCompactionResult
 export declare function renderContextCompactionResult(older: readonly ContextCompactionRecord[], result: ContextCompactionResult): string;
 
+context/core/compaction.d.ts :: SegmentWriting
+export interface SegmentWriting {
+    readonly limits: SegmentLimits;
+    stretch(input: StretchRequest): Promise<string>;
+    page(input: ContextCompactionRequest & {
+        readonly maxTokens: number;
+    }): Promise<string>;
+}
+
 context/core/compaction.d.ts :: shouldCompact
 export declare function shouldCompact(input: {
     readonly text: string;
@@ -3736,7 +3760,29 @@ export type SnapshotPart = {
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly text: string;
+} | StretchLabel & {
+    readonly kind: "segment";
+    readonly boundary?: string;
+    readonly merged?: true;
+    readonly title: string;
+    readonly text: string;
+} | {
+    readonly kind: "titles";
+    readonly boundary?: string;
+    readonly titles: readonly StretchTitle[];
+} | {
+    readonly kind: "page";
+    readonly boundary?: string;
+    readonly text: string;
 };
+
+context/core/compaction.d.ts :: StretchRequest
+export interface StretchRequest extends Pick<ContextCompactionRequest, "signal" | "fitsWindow" | "assertSources" | "reportUsage"> {
+    readonly records: readonly ContextCompactionRecord[];
+    readonly before: readonly string[];
+    readonly maxTokens: number;
+    readonly merged?: true;
+}
 
 context/core/compaction.d.ts :: utf8ByteLength
 export declare function utf8ByteLength(text: string): number;
@@ -3849,7 +3895,7 @@ export declare function historyToOpening(history: readonly ConversationHistoryMe
 }[];
 
 context/core/conversation.d.ts :: HistoryTurn
-type HistoryTurn = {
+export type HistoryTurn = {
     readonly runRef: {
         readonly id: string;
     };
@@ -4215,6 +4261,61 @@ export interface ScreeningReason {
     readonly excerpt: string;
 }
 
+context/core/segment-limits.d.ts :: DEFAULT_SEGMENT_LIMITS
+DEFAULT_SEGMENT_LIMITS: SegmentLimits
+
+context/core/segment-limits.d.ts :: SegmentLimits
+export interface SegmentLimits {
+    readonly shortest: number;
+    readonly longest: number;
+    readonly summary: number;
+    readonly merged: number;
+    readonly mergedFrom: number;
+    readonly total: number;
+    readonly page: number;
+    readonly pageTokens: number;
+    readonly leastTokens: number;
+}
+
+context/core/segments.d.ts :: LedgerRow
+export interface LedgerRow {
+    readonly spot: LedgerSpot;
+    readonly record?: ContextCompactionRecord;
+    readonly sources?: readonly string[];
+    readonly words?: true;
+    readonly ends?: true;
+    readonly done?: true;
+}
+
+context/core/segments.d.ts :: LedgerSpot
+export interface LedgerSpot {
+    readonly run: number;
+    readonly entries: number;
+}
+
+context/core/segments.d.ts :: RecordedConversation
+export interface RecordedConversation {
+    readonly rows: readonly LedgerRow[];
+    readonly runs: readonly string[];
+    spotOf(place: HistoryPlace): LedgerSpot | undefined;
+}
+
+context/core/stretch-text.d.ts :: StretchLabel
+export interface StretchLabel {
+    readonly rounds: readonly [
+        number,
+        number
+    ];
+    readonly entry: string;
+}
+
+context/core/stretch-text.d.ts :: StretchTitle
+export interface StretchTitle extends StretchLabel {
+    readonly title?: string;
+    readonly of?: number;
+    readonly sources?: readonly string[];
+}
+
 context/core/summary-run.d.ts :: CompactionModelRun
 export interface CompactionModelRun {
     readonly sealed?: boolean;
@@ -4243,6 +4344,11 @@ export interface SameModelCompactorInput {
     readonly maxInputChars?: number;
     readonly maxOutputTokens?: number;
     readonly timeoutMs?: number;
+    readonly segments?: {
+        readonly stretch?: string;
+        readonly page?: string;
+        readonly limits?: Partial<SegmentLimits>;
+    };
 }
 
 data-source/core/mutate.d.ts :: DATA_SOURCE_DEFAULT_RULES
@@ -13137,6 +13243,35 @@ export interface SessionSummary {
     readonly tags: readonly string[];
     readonly favorite: boolean;
     readonly title: string | undefined;
+}
+
+session/core/stretch.d.ts :: readRecordedStretch
+export declare function readRecordedStretch({ entry, runs, events }: {
+    readonly entry: string;
+    readonly runs: readonly string[];
+    readonly events: (runId: string) => Promise<readonly ModelEvent[]>;
+}): Promise<readonly RecordedRound[] | undefined>;
+
+session/core/stretch.d.ts :: RecordedRound
+export interface RecordedRound {
+    readonly round: number;
+    readonly runId: string;
+    readonly entry: string;
+    readonly said: readonly string[];
+    readonly given: readonly {
+        readonly name: string;
+        readonly ref: ExactRef<"resource">;
+    }[];
+    readonly replies: readonly string[];
+    readonly steps: readonly RecordedStep[];
+}
+
+session/core/stretch.d.ts :: RecordedStep
+export interface RecordedStep {
+    readonly callId: string;
+    readonly name: string;
+    readonly input: Readonly<Record<string, unknown>>;
+    readonly outcome: "returned" | "failed" | "unknown";
 }
 
 skill/core/definition.d.ts :: createSkillRegistry

@@ -1,0 +1,352 @@
+/**
+ * **按事情分段压缩。** 每一段的摘要只从事件账上那一段原文写，写成以后不再重写；另有一页「现在的情况」每次整页重写，排在各段后面。
+ *
+ * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，才动最早的几段：
+ * 回到原文合写成一份短的，合过的不再合，再超就只留一行标题。摘要从来不从摘要写。
+ *
+ * 位置都按账算（`LedgerSpot`）：历史里的行会收走、会换成引用，账上的原文一直在。每一段从哪到哪写在它自己的入口里，所以切点之前
+ * 哪里还没有人替，照账就看得出来：新来的、来源收回后空出来的、放不下时丢掉的，都在那一次一起写。
+ */
+
+import { createPrologueError } from "../../kernel/core/index.js";
+import {
+  clipWords,
+  compareSpots,
+  foldTitles,
+  follows,
+  hasToTell,
+  isReceiptLine,
+  isResourceSource,
+  projectSnapshotPart,
+  snapshotText,
+  splitStretch,
+  stretchName,
+  stretchOf,
+  TAKEN_BACK_RESULT,
+  titleAndText,
+  utf8ByteLength,
+  WITHDRAWN_OUTPUT,
+  withoutTitle,
+  type ContextCompactionRecord,
+  type ContextCompactionRequest,
+  type HistoryPlace,
+  type LedgerRow,
+  type LedgerSpot,
+  type RecordedConversation,
+  type SegmentWriting,
+  type SnapshotPart,
+  type StretchRequest,
+  type StretchTitle,
+  type TokenCounter,
+} from "../../context/core/index.js";
+import { isProtected, reduceBefore, stepStart, type AgentHistoryRecord } from "./compaction-history.js";
+
+type Rows = readonly AgentHistoryRecord[];
+const partKind = (record: AgentHistoryRecord): SnapshotPart["kind"] | undefined => record.snapshot?.part.kind;
+const isStretch = (record: AgentHistoryRecord): boolean => partKind(record) === "segment" || partKind(record) === "titles";
+const isPage = (record: AgentHistoryRecord): boolean => partKind(record) === "page";
+
+/** A stretch lost what stood for it, or the page is gone while the stretches it goes with are here. */
+export const isTorn = (history: Rows): boolean => history.some(record => record.rewrite) || (history.some(isStretch) && !history.some(isPage));
+
+/** Behind the last thing that stands for earlier rows. All in front of it was taken once, and is taken again when some of it came back. */
+export const behindStretches = (history: Rows): number => history.findLastIndex(record => isStretch(record) || isPage(record) || record.rewrite === true) + 1;
+
+/**
+ * What Memory or a Skill gave this Run stays word for word while it works, whichever round it was first told in: neither a stretch nor
+ * the page repeats it. A Run that does not ask for a memory is not shown it.
+ */
+export function withLentKept(history: Rows): AgentHistoryRecord[] {
+  return history.map(record => record.memory !== undefined || record.skillAccess !== undefined ? { ...record, whole: true as const } : record);
+}
+
+function partRecord(part: SnapshotPart, sources: readonly string[], place?: HistoryPlace): AgentHistoryRecord {
+  const snapshot = projectSnapshotPart(part);
+  return { kind: "text", role: "user", text: snapshotText(part), sent: true, source: "cross-session", origin: "compaction", snapshot,
+    ...(place && { place }), ...(sources.length > 0 && { observationIds: [...new Set(sources)] }) };
+}
+
+const sourcesOf = (titles: readonly StretchTitle[]): string[] => titles.flatMap(one => one.sources ?? []);
+const titlesRecord = (titles: readonly StretchTitle[], place?: HistoryPlace): AgentHistoryRecord => partRecord({ kind: "titles", titles }, sourcesOf(titles), place);
+
+/** The titles that were made from something lost go. The lines stay: which rounds, and where they open. */
+export function withoutLostTitles(record: AgentHistoryRecord, usable: (source: string) => boolean): AgentHistoryRecord | undefined {
+  const part = record.snapshot?.part;
+  return part?.kind !== "titles" ? undefined : titlesRecord(part.titles.map(one => one.sources?.every(usable) === false ? withoutTitle(one) : one), record.place);
+}
+
+/** The earliest part in full becomes a line. No model is asked. None left: nothing. */
+export function shrinkEarliest(history: Rows): Rows | undefined {
+  const at = history.findIndex(record => partKind(record) === "segment"), record = history[at], part = record?.snapshot?.part;
+  if (!record || part?.kind !== "segment") return undefined;
+  const before = history.findIndex(one => partKind(one) === "titles"), earlier = history[before]?.snapshot?.part;
+  // What stands between the two is not told of here: a list of titles covers all from its first to its last.
+  if (before > at || (earlier?.kind === "titles" && !follows(earlier.titles.at(-1)!, part))) return undefined;
+  const line: StretchTitle = { rounds: part.rounds, entry: part.entry, title: part.title, ...(record.observationIds?.length && { sources: record.observationIds }) };
+  const titles = foldTitles([...earlier?.kind === "titles" ? earlier.titles : [], line]);
+  return history.flatMap((one, index) => index === before ? [] : index === at ? [titlesRecord(titles, record.place)] : [one]);
+}
+
+/** So many stretches are written at once. */
+const AT_ONCE = 4;
+/** What the person said before a stretch: enough to know what it was about. */
+const BEFORE = { each: 400, all: 8_000 } as const;
+/** How much of the room for all summaries those of one compaction are asked to share, marks and labels not counted. */
+const AT_FIRST = 0.6;
+
+interface Piece { readonly rows: readonly LedgerRow[]; readonly after: LedgerSpot | undefined; readonly through: LedgerSpot }
+/** One part as it will stand. `at`: the row of the history it stands in the place of. None: it was written just now, and is not written again in the same breath. */
+interface Standing { readonly record: AgentHistoryRecord; readonly after: LedgerSpot | undefined; readonly through: LedgerSpot; readonly at?: AgentHistoryRecord }
+
+/** Which stretch of the ledger a part tells of. Its entry says so. */
+function ownStretch(record: AgentHistoryRecord, runs: readonly string[]): ReturnType<typeof stretchOf> {
+  const part = record.snapshot?.part;
+  if (part?.kind === "segment") return stretchOf(part.entry, runs);
+  if (part?.kind !== "titles") return undefined;
+  const first = stretchOf(part.titles[0]!.entry, runs), last = stretchOf(part.titles.at(-1)!.entry, runs);
+  return first && last && { after: first.after, through: last.through };
+}
+
+export interface SegmentedInput {
+  /** As it is projected for a compaction, what was lent to this Run kept (`withLentKept`). */
+  readonly history: Rows;
+  /** Everything in front of it that can be taken is. */
+  readonly cut: number;
+  /** Something was withdrawn: what is torn is mended, whether or not that makes the history shorter. */
+  readonly mend: boolean;
+  readonly recorded: RecordedConversation;
+  readonly writing: SegmentWriting;
+  readonly windowTokens: number;
+  readonly counter: TokenCounter;
+  /** Whether what a row was given from may still be used. */
+  readonly usable: (source: string) => boolean;
+  /** Told once what the stretches are written from, before the first is asked for. */
+  readonly reading: (sources: readonly string[]) => void;
+  readonly ask: Pick<StretchRequest, "signal" | "fitsWindow" | "assertSources" | "reportUsage">;
+  /** `besides`: what the page has to know that no row of the history says any more. */
+  readonly page: (maxTokens: number, besides: readonly ContextCompactionRecord[]) => Promise<string>;
+  /** What the page was made from. Asked once it is written. */
+  readonly pageSources: () => readonly string[];
+  readonly maxSummaryBytes?: number;
+}
+
+/** Told of something the last request did not hold, the page cannot be asked for on top of it. */
+export function withBesides(request: ContextCompactionRequest, besides: readonly ContextCompactionRecord[]): ContextCompactionRequest {
+  if (besides.length < 1) return request;
+  const { summarizeWithPrefix: _asSent, retained = [], ...rest } = request;
+  return { ...rest, retained: [...retained, ...besides] };
+}
+
+/** `fills`: something nothing told of any more is told of again. That is worth having though the history grows by it. */
+export async function compactInSegments(input: SegmentedInput): Promise<{ readonly history: Rows; readonly sources: readonly string[]; readonly fills: boolean }> {
+  const { history, cut, recorded, writing: { limits }, writing, windowTokens, counter } = input;
+  const spots = history.map(record => { const place = record.cursor ?? record.place; return place && recorded.spotOf(place); });
+  const taken = history.map((record, index) => index < cut && !isProtected(record) && !isReceiptLine(record) && record.folded === undefined && !record.released && !record.nudge && !record.snapshot);
+  const tokensIn = (text: string): number => counter.count(text).tokens;
+  const counted = new Map<LedgerRow, number>();
+  const tokensOf = (row: LedgerRow): number => {
+    const known = counted.get(row) ?? (row.record ? tokensIn(row.record.text) : 0);
+    counted.set(row, known);
+    return known;
+  };
+  const rowsIn = (after: LedgerSpot | undefined, through: LedgerSpot): LedgerRow[] => recorded.rows.filter(row => (!after || compareSpots(row.spot, after) > 0) && compareSpots(row.spot, through) <= 0)
+    .map(row => row.sources?.every(input.usable) === false && row.record
+      ? { ...row, sources: [], record: { ...row.record, text: row.sources.some(one => isResourceSource(one) && !input.usable(one)) ? TAKEN_BACK_RESULT : WITHDRAWN_OUTPUT } } : row);
+
+  const { runs, rows: ledger } = recorded;
+  const old: Standing[] = [];
+  let reached: LedgerSpot | undefined;
+  const reach = (spot: LedgerSpot | undefined): void => { if (spot && (!reached || compareSpots(spot, reached) > 0)) reached = spot; };
+  for (const [index, record] of history.entries()) {
+    if (isStretch(record)) {
+      const own = ownStretch(record, runs);
+      if (!own) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "A part of the earlier conversation names no stretch of it. The old prefix is still in force.");
+      old.push({ record, ...own, at: record });
+      reach(own.through);
+    } else if (taken[index] || record.rewrite || (record.released && index < cut)) reach(spots[index]);
+  }
+  // Up to where this reaches, every stretch nothing stands for is written.
+  const gaps: { readonly after: LedgerSpot | undefined; readonly through: LedgerSpot; readonly rows: readonly LedgerRow[] }[] = [];
+  const open = (after: LedgerSpot | undefined, through: LedgerSpot): void => { gaps.push({ after, through, rows: rowsIn(after, through) }); };
+  let told: LedgerSpot | undefined;
+  for (const { after, through } of old) {
+    // In front of the first row of a Run is behind the last of the one before it.
+    if (after && after.run + after.entries > 0) open(told, after.entries === 0 ? { run: after.run - 1, entries: Infinity } : after);
+    told = through;
+  }
+  if (reached && (!told || compareSpots(reached, told) > 0)) open(told, reached);
+  const cutBy = (shortest: number): readonly Piece[] => gaps.flatMap(({ after, through, rows }) => {
+    let from = after;
+    return splitStretch(rows, tokensOf, { shortest: windowTokens * shortest, longest: windowTokens * limits.longest }).map((own, at, all): Piece => {
+      const piece = { rows: own, after: from, through: at === all.length - 1 ? through : own.at(-1)!.spot };
+      from = piece.through;
+      return piece;
+    });
+  });
+  // More short matters at once than there is room to tell of: neighbours go together until each summary has the least it needs. One of
+  // them is still read in one go when it is written with others later.
+  const room = windowTokens * limits.total * AT_FIRST, coarsest = limits.mergedFrom - limits.longest;
+  let { shortest } = limits, pieces = cutBy(shortest);
+  while (pieces.length > 1 && pieces.length * limits.leastTokens > room && shortest < coarsest) pieces = cutBy(shortest = Math.min(coarsest, shortest * 1.5));
+
+  const reads = pieces.flatMap(piece => piece.rows.flatMap(row => row.sources ?? []));
+  input.reading(reads);
+  const lengthOf = (rows: readonly LedgerRow[], share: number): number => Math.max(limits.leastTokens, Math.ceil(rows.reduce((total, row) => total + tokensOf(row), 0) * share));
+  // What together would be too long is asked to be shorter, each by its share.
+  const asked = pieces.reduce((total, piece) => total + lengthOf(piece.rows, limits.summary), 0), fit = Math.min(1, room / Math.max(1, asked));
+  const least = Math.min(limits.leastTokens, room / Math.max(1, pieces.length));
+  const writeStretch = async (rows: readonly LedgerRow[], from: LedgerSpot | undefined, through: LedgerSpot, merged: boolean): Promise<AgentHistoryRecord> => {
+    const before: string[] = [];
+    let room = BEFORE.all;
+    for (const row of ledger.toReversed()) {
+      if (!row.words || !row.record || !from || compareSpots(row.spot, from) > 0) continue;
+      const said = clipWords(row.record.text, BEFORE.each);
+      if ((room -= said.length) < 0) break;
+      before.unshift(said);
+    }
+    const maxTokens = merged ? lengthOf(rows, limits.merged) : Math.ceil(Math.max(least, lengthOf(rows, limits.summary) * fit));
+    const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [row.record] : []), before, maxTokens, ...(merged && { merged: true as const }) });
+    if (typeof text !== "string" || !text.trim()) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summary of a stretch came back empty. Its records stay in place.");
+    return partRecord({ kind: "segment", rounds: [rows[0]!.spot.run + 1, rows.at(-1)!.spot.run + 1], entry: stretchName(runs, from, through),
+      ...(merged && { merged: true as const }), ...titleAndText(clampTokens(text, maxTokens * 2, tokensIn)) }, rows.flatMap(row => row.sources ?? []));
+  };
+
+  const written: (AgentHistoryRecord | undefined)[] = [];
+  let failedAt = pieces.length, failure: unknown, next = 0;
+  const writer = async (): Promise<void> => {
+    // Behind one that failed nothing is used, so nothing more is asked for.
+    for (let at = next++; at < failedAt; at = next++) {
+      const { rows, after: from, through } = pieces[at]!;
+      try { written[at] = hasToTell(rows) ? await writeStretch(rows, from, through, false) : undefined; }
+      catch (error) { if (at < failedAt) { failedAt = at; failure = error; } }
+    }
+  };
+  const pageTokens = Math.max(limits.leastTokens, Math.min(limits.pageTokens, Math.ceil(windowTokens * limits.page)));
+  // A stretch whose rows were let go, or whose summary was withdrawn, can only be told of by what is written now.
+  const unseen = pieces.filter(({ rows, after: from, through }) => {
+    if (!hasToTell(rows)) return false;
+    const own = (index: number): boolean => spots[index] !== undefined && compareSpots(spots[index]!, through) <= 0 && (!from || compareSpots(spots[index]!, from) > 0);
+    return !history.some((_, index) => taken[index] && own(index)) || history.some((record, index) => record.released && own(index));
+  });
+  const writers = Promise.all(Array.from({ length: Math.min(AT_ONCE, pieces.length) }, writer));
+  // What is torn is mended whole or left as it is: a page beside the gap would hold over what the gap says.
+  const assertWritten = (): void => { if (input.mend ? failedAt < pieces.length : failedAt === 0 && pieces.length > 0) throw failure; };
+  const askPage = async (): Promise<string> => {
+    if (unseen.length > 0) { await writers; assertWritten(); }
+    return input.page(pageTokens, unseen.map(piece => {
+      // One that does not come to stand is not among what the page was made from: the page may not know it.
+      const at = pieces.indexOf(piece), record = at < failedAt ? written[at] : undefined;
+      return { role: "user", source: record ? "generated-summary" as const : "runtime" as const, text: record?.text ?? `[What happened in round ${String(piece.rows[0]!.spot.run + 1)} could not be read this time. Do not take what other parts say of it for settled.]` };
+    }));
+  };
+  // Nothing of it is used without the page. Those already asked are waited for: they are paid for, and the Run has to hear of it.
+  const page = await askPage().catch(async (error: unknown) => { failedAt = 0; await writers; throw error; });
+  await writers;
+  if (typeof page !== "string" || !page.trim()) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The page on where things stand came back empty. The old prefix is still in force.");
+  assertWritten();
+
+  const accepted = pieces.slice(0, failedAt);
+  let standing: Standing[] = [...old, ...accepted.flatMap((piece, at) => written[at] ? [{ record: written[at], after: piece.after, through: piece.through }] : [])]
+    .sort((one, two) => compareSpots(one.through, two.through));
+  const pageRecord = partRecord({ kind: "page", text: clampTokens(page, pageTokens * 2, tokensIn) }, [...input.pageSources(), ...standing.flatMap(one => one.record.observationIds ?? [])]);
+
+  const over = (): boolean => standing.reduce((total, one) => total + tokensIn(one.record.snapshot!.visible), 0) > windowTokens * limits.total ||
+    (input.maxSummaryBytes !== undefined && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes);
+  /** A stretch in full that was here before: the only kind that is ever written with others. */
+  const plain = (one: Standing): Extract<SnapshotPart, { kind: "segment" }> | undefined => {
+    const part = one.record.snapshot!.part;
+    return one.at && part.kind === "segment" && !part.merged ? part : undefined;
+  };
+  // A mend only puts back what is missing. What that makes too much gives way when more is compacted.
+  while (!input.mend && over()) {
+    const first = standing.findIndex(plain), group: Standing[] = [];
+    for (let at = first, size = 0; first >= 0 && at < standing.length; at += 1) {
+      const one = standing[at]!, part = plain(one), before = group.at(-1);
+      if (!part || (before && !follows(plain(before)!, part))) break;
+      size += rowsIn(one.after, one.through).reduce((total, row) => total + tokensOf(row), 0);
+      if (size > windowTokens * limits.mergedFrom) break;
+      group.push(one);
+    }
+    if (group.length > 1) {
+      const from = group[0]!.after, { through } = group.at(-1)!, rows = rowsIn(from, through);
+      input.reading([...reads, ...rows.flatMap(row => row.sources ?? [])]);
+      let record: AgentHistoryRecord;
+      // Not written this time: they stay as they are, a little over, and are tried again when more is compacted.
+      try { record = await writeStretch(rows, from, through, true); } catch (error) { if (input.ask.signal?.aborted) throw error; break; }
+      standing = standing.toSpliced(first, group.length, { record: { ...record, ...(group.at(-1)!.record.place && { place: group.at(-1)!.record.place! }) }, after: from, through, at: group.at(-1)!.at! });
+      continue;
+    }
+    const oldest = standing.findIndex(one => one.record.snapshot!.part.kind === "segment"), shrunk = oldest < 0 || !standing[oldest]!.at ? undefined : shrinkEarliest(standing.map(one => one.record));
+    if (!shrunk) break;
+    // The line stands where the part stood, and everything in front of it is told there too.
+    standing = [{ ...standing[0]!, record: shrunk[0]!, through: standing[oldest]!.through, at: standing[oldest]!.at! }, ...standing.slice(oldest + 1)];
+  }
+  if (input.maxSummaryBytes !== undefined && over() && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes) {
+    throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summaries exceed the configured summary byte allowance. The old prefix remains in force.");
+  }
+  const changed = assemble({ history, cut, spots, taken, standing, end: accepted.at(-1)?.through, whole: failedAt === pieces.length, runs, page: pageRecord });
+  return { history: changed, sources: pageRecord.observationIds ?? [], fills: changed !== history && (isTorn(history) || accepted.some(piece => unseen.includes(piece))) };
+}
+
+/**
+ * The rows that were written of are taken, and each part goes right behind the last of its own, so what stands in front of it does
+ * not move. The page goes behind the last part.
+ */
+function assemble({ history, cut, spots, taken, standing, end, whole, runs, page }: {
+  readonly history: Rows; readonly cut: number; readonly spots: readonly (LedgerSpot | undefined)[]; readonly taken: readonly boolean[];
+  readonly standing: readonly Standing[];
+  /** How far what was written now reaches. `whole`: nothing in front of the cut is left to write. */
+  readonly end: LedgerSpot | undefined; readonly whole: boolean;
+  readonly runs: readonly string[]; readonly page: AgentHistoryRecord;
+}): Rows {
+  const beyond = (index: number): boolean => spots[index] !== undefined && (end === undefined || compareSpots(spots[index]!, end) > 0);
+  let until = whole ? cut : end === undefined ? 0 : history.findIndex((record, index) => (taken[index] || (record.released && (record.rewrite || index < cut))) && beyond(index));
+  // A step is one: its calls stand in front of the first result that says where it is.
+  until = stepStart(history, until < 0 ? cut : until);
+
+  const placeOf = ({ run, entries }: LedgerSpot): HistoryPlace => ({ runId: runs[run]!, through: entries === Infinity ? "end" : { entries } });
+  const loose = new Map<number, AgentHistoryRecord[]>(), behind = new Map<number, AgentHistoryRecord[]>();
+  const put = (into: Map<number, AgentHistoryRecord[]>, at: number, record: AgentHistoryRecord): void => { into.set(at, [...into.get(at) ?? [], record]); };
+  for (const { record, after, through, at: stood } of standing) {
+    if (stood) continue;
+    const own = history.findLastIndex((_, index) => taken[index] && spots[index] !== undefined && compareSpots(spots[index]!, through) <= 0 && (!after || compareSpots(spots[index]!, after) > 0));
+    if (own >= 0) { put(behind, own, record); continue; }
+    // None of its rows is here any more: they were let go, or what stood for them was withdrawn. It stands where that is said, or in front of what came after.
+    const at = history.findIndex((one, index) => spots[index] !== undefined && compareSpots(spots[index]!, through) >= (one.released ? 0 : 1));
+    put(loose, at < 0 ? until : stepStart(history, at), { ...record, place: placeOf(through) });
+  }
+  const base: AgentHistoryRecord[] = [], picked = new Map<number, AgentHistoryRecord[]>();
+  let baseCut = 0;
+  for (let index = 0; index <= history.length; index += 1) {
+    base.push(...loose.get(index) ?? []);
+    if (index === until) baseCut = base.length;
+    const record = history[index];
+    if (!record) break;
+    if (isStretch(record)) {
+      const stays = standing.find(one => one.at === record);
+      if (stays) base.push(stays.record);
+      continue;
+    }
+    // The page is written anew. A note that content was let go is answered for once everything up to it is written of.
+    if (isPage(record) || (record.released && spots[index] !== undefined && (record.rewrite || index < cut) && (whole || !beyond(index)))) continue;
+    base.push(record);
+    const own = behind.get(index);
+    if (own) picked.set(base.length - 1, own);
+  }
+  const next = [...reduceBefore({ history: base, cut: baseCut, standsIn: [], keepSnapshots: true, excerptsAt: index => picked.get(index) ?? [] })];
+  const at = next.findLastIndex(isStretch), place = next[at]?.place;
+  // Nothing in what would be taken was worth a word: nothing is taken.
+  if (at < 0) return history;
+  next.splice(at + 1, 0, { ...page, ...(place && { place }) });
+  return next;
+}
+
+/** A summary asked to be short is let run to twice that. */
+function clampTokens(text: string, most: number, tokensIn: (text: string) => number): string {
+  let left = text;
+  for (let tokens = tokensIn(left); tokens > most; tokens = tokensIn(left)) {
+    const points = Array.from(left);
+    left = points.slice(0, Math.max(1, Math.min(points.length - 1, Math.floor(points.length * most / tokens)))).join("");
+  }
+  return left === text ? text : `${left}\n…[summary truncated]`;
+}

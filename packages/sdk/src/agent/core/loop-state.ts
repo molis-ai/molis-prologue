@@ -82,6 +82,8 @@ interface LoopState {
   compactedContextTokens: number;
   /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
   compactionEpoch: number;
+  /** What a withdrawal tore out of the earlier conversation could not be written again. Not tried at every step: the next compaction does it. */
+  mendGivenUp?: boolean;
   /**
    * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
    * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
@@ -228,7 +230,7 @@ export interface LoopScope {
   /** 下一次模型请求前的安全点；回 `false` 表示该收尾了。 */
   readonly applyModelBoundary: () => Promise<boolean>;
   /** 把旧段压成摘要，原子换上。 */
-  readonly compactOnce: (observed?: boolean, refused?: boolean) => Promise<CompactOnceResult>;
+  readonly compactOnce: (observed?: boolean, refused?: boolean, mend?: boolean) => Promise<CompactOnceResult>;
   /** 不调模型，丢掉旧内容，直到放得下 `limit`（不给就是窗口）。 */
   readonly release: ReturnType<typeof createRelease>;
   /**

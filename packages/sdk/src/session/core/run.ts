@@ -153,6 +153,8 @@ export function assertRunAcceptance(check?: () => void): void {
  */
 export type RunDriver = (input: {
   readonly eventCount: () => number;
+  /** Everything this Run has put into its ledger so far. */
+  readonly events: () => readonly ModelEvent[];
   readonly emit: (event: ModelEvent) => void;
   /** 等待已有过程保存并发布，让边界上的干预先于下一步执行。 */
   readonly flushProgress: (through?: "current") => Promise<void>;
@@ -576,6 +578,7 @@ export function startRun(input: RunStartInput): Run {
           runRef: input.runRef,
           emit,
           eventCount: () => buffer.length,
+          events: () => buffer,
           flushProgress: async (through) => {
             // 攒着的流式文字也一起存下：边界上的干预要落在已存的账上。
             if (progressFailure !== undefined) throw progressFailure;

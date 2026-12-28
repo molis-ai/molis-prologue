@@ -3,6 +3,7 @@
  *
  * 用在三处：压完还放不下、摘要没写成而窗口已满、对方说这次请求太大。一档一档收，放得下就停：
  *
+ *   0. 分段压缩过的，最早的几段先只留一行标题；
  *   1. 旧的步骤只留做完的写入和命令，各一行；
  *   2. 只留模型还没答的那一段是全的，技能正文按需再读；
  *   3. 那一段里的长结果也截短，说明少了多少、怎么再要；
@@ -13,6 +14,7 @@
  */
 
 import { answeredByPerson, isReceiptLine, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
+import { shrinkEarliest } from "./segmented-compaction.js";
 import {
   compactTailCut,
   compactionProjection,
@@ -86,7 +88,12 @@ export function releaseHistory(input: {
   readonly observed?: boolean;
 }): ReleasedHistory | undefined {
   const { fits } = input;
-  const history = compactionProjection(input.history);
+  let given = input.history;
+  for (let shorter = shrinkEarliest(given); shorter; shorter = shrinkEarliest(given)) {
+    given = shorter;
+    if (fits(given)) return { history: given, cut: 0 };
+  }
+  const history = compactionProjection(given);
   const reduce = (rows: Rows, cut: number): Rows => reduceBefore({
     history: rows, cut,
     // 以前的摘要还在就接着用，留在原来的位置；它们没盖到的那些拿掉了，照样要说一声。
@@ -98,7 +105,7 @@ export function releaseHistory(input: {
   const first = reduce(history, tail);
   if (tail > 0 && fits(first)) return { history: first, cut: tail };
 
-  let candidate = reduce(compactionProjection(input.history, newest), newest);
+  let candidate = reduce(compactionProjection(given, newest), newest);
   if (fits(candidate)) return { history: candidate, cut: newest };
 
   const latest = newestStep(candidate);

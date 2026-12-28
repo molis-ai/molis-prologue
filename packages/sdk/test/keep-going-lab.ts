@@ -53,6 +53,8 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   readonly host?: (host: ReturnType<typeof createNodeHost>) => Parameters<typeof createRuntime>[0]["host"];
   /** What the model says to this request, instead of the next step. */
   readonly reply?: (body: string) => string | undefined;
+  /** These requests are told they are too large for the window, whatever `refuse` was asked. */
+  readonly tooLarge?: (body: string) => boolean;
 } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "keep-going-"));
   const project = join(dir, "project");
@@ -64,8 +66,8 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
     let body = "";
     for await (const chunk of request) body += String(chunk);
     bodies.push(body);
-    if (refusals > 0) {
-      refusals -= 1;
+    if (refusals > 0 || options.tooLarge?.(body)) {
+      refusals = Math.max(0, refusals - 1);
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "This model's maximum context length is 9000 tokens", code: "context_length_exceeded" } }));
       return;

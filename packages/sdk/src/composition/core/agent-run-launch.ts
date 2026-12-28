@@ -167,6 +167,8 @@ export interface AgentLaunch {
   readonly todo: TodoList;
   /** 前几跑的开场说过、留在会话里的，和这一跑又说了哪几样。 */
   readonly told: import("../../agent/core/index.js").OpeningsTold;
+  /** The rounds this Run goes on from as they were recorded, and the one it is. */
+  readonly recorded: (running: Parameters<typeof import("../../session/core/index.js").recordedConversation>[0][number]) => Promise<import("../../context/core/index.js").RecordedConversation>;
   /** The App packs the opening itself (`context-pack`). */
   readonly ownPack: boolean;
   readonly openingTold: readonly import("../../model/core/index.js").OpeningTold[];

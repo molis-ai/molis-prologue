@@ -53,6 +53,7 @@
 | `loop-state.ts` | 会变的格子（`LoopState` 跨轮、`TurnState` 本轮）、作用域 `LoopScope`，和停机 / 前缀 / 可见 token 数 / 工具调用这几条小规则 |
 | `loop-boundary.ts` | 模型边界：等暂停结束、认取消、一次吃掉排队的转向、落地中途换模型 |
 | `loop-compaction.ts` | 压缩一次：旧段收成摘要，原子换上；没有摘要时丢掉旧内容（`createRelease`） |
+| `segmented-compaction.ts` | 按事情分段压缩：照账找出还没写过的地方，同时写各段和「现在的情况」，换上写成的，超过上限时动最早的几段 |
 | `release-history.ts` | 装满了收哪些、按什么顺序收。不调模型，同样的历史总是收成同样的样子 |
 | `compact-stored.ts` | 停着的会话现在就整理：同一套规则，没有循环 |
 | `loop-model-call.ts` | 准备本轮上下文，委托 Model 发送，处理工具流、中断与上下文溢出 |
