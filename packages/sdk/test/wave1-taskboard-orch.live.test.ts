@@ -936,6 +936,85 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 25_000);
 
+  it.each(["assigned", "descendant", "cancelled"] as const)("the dispatcher waits for the helper's reply after a step report (%s)", async mode => {
+    const storageRoot = tempDir("prologue-w1-child-reply-");
+    const report = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+    let runtime!: Runtime, board = "", step = "", sent = false, ready = false, reported = false;
+    const server = await startModelServer(async (_body, user) => {
+      if (!user.includes("CHECK-RECEIPTS")) {
+        if (!sent) {
+          sent = true;
+          return openaiToolCall("send", "dispatch-subagent", { instruction: "CHECK-RECEIPTS", idempotencyKey: "check", background: true });
+        }
+        await until(() => ready, "the helper holds its step");
+        return openaiSay("handed out");
+      }
+      const ref = mintRef("task-board", board), current = runtime.boards.get(ref);
+      if (!step) {
+        step = runtime.subagents.list()[0]!.authority!.node;
+        if (mode !== "assigned") {
+          const parent = step;
+          step += ".receipts";
+          return openaiToolCall("plan", "board-plan", { version: current.version, nodes: [{ id: step, parent, title: "receipts", ...NODE }] });
+        }
+      } else if (current.nodes.find(one => one.id === step)?.state === "ready") return openaiToolCall("open", "board-open", { node: step });
+      if (!ready) {
+        ready = true;
+        await report.promise;
+        return openaiToolCall("report", "board-report", { board, version: runtime.boards.get(ref).version, node: step, note: "checked", state: "succeeded" });
+      }
+      reported = true;
+      await reply.promise;
+      return openaiSay("all receipts present");
+    });
+    runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent",
+      network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+      collaborationHost: { async admitDispatch() { return { admit: true }; } },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    try {
+      const session = await runtime.sessions.create(), cred = await runtime.credentials.write({ label: "k", secret: { plaintext: freshSecret() } });
+      const task = await boardOf(runtime.boards, { keepFinished: 10, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      board = task.ref.id;
+      const { run } = await runtime.startAgentRun({ session, collaboration: { board, node: "root" },
+        start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: cred.ref, messages: [{ role: "user", text: "check the figures" }] },
+        agent: { idempotencyKey: "handoff", mode: "build" } });
+      expect((await waitTerminal(run)).type).toBe("completed");
+      const at = (id: string) => runtime.boards.get(task.ref).nodes.find(one => one.id === id)!;
+      await until(() => at("root").continuation?.state === "armed", "waiting for the helper");
+      const wait = () => runtime.waits.list({ session: session.ref.id })[0]!;
+      expect(wait().on).toMatchObject([{ kind: "node", node: step }]);
+      report.resolve();
+      await until(() => reported, "the final reply is pending");
+      expect(at(step).state).toBe("succeeded");
+      const observe = async () => {
+        const observer = await runtime.sessions.create();
+        const other = await runtime.waits.arm({ session: observer.ref, reason: "observe the step", arrangement: {
+          scope: { kind: "session", session: observer.ref }, mode: "all", until: "settled", early: true, on: [{ kind: "node", board, node: step }] } });
+        expect(other.wait.observations[0]?.status).toBe("satisfied");
+        expect(other.wait.observations[0]?.source).toBeUndefined();
+      };
+      if (mode === "cancelled") {
+        const child = runtime.subagents.list()[0]!;
+        await runtime.subagents.cancel(child.ref);
+        expect(runtime.subagents.get(child.ref)?.state).toBe("cancelled");
+        expect(at(step).state).toBe("succeeded");
+        await observe();
+        return;
+      }
+      await observe();
+      expect(wait().state).toBe("waiting");
+      expect(at("root").continuation?.state).toBe("armed");
+      reply.resolve();
+      await until(() => at("root").continuation?.state === "eligible", "the reply reached the dispatcher");
+      expect(wait().observations[0]).toMatchObject({ status: "satisfied", source: { version: at(step).attempts.at(-1)!.id } });
+      expect(runtime.waits.list({ session: session.ref.id })).toHaveLength(1);
+    } finally {
+      report.resolve(); reply.resolve();
+      await runtime.shutdown();
+      await server.close();
+    }
+  }, 30_000);
+
   it.each(["normal", "report", "dispatch", "descendant"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
     const home = tempDir("prologue-w1-t3b-open-");
     const storeRoot = join(home, "store");

@@ -71,8 +71,9 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         const child = attempt && subagentRegistry.linkForSession(attempt.session.id, attempt.run?.id);
         // A child may open a descendant. Its exact session and run identify the attempt there, even though
         // authority.node still names the step it was given. A reservation has not run yet.
-        const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
+        const worked = child && attempt?.run && child.authority?.board.id === board
           && !child.queued && child.unstartedRun !== child.run.id;
+        const observed = worked && child.parentSession.id === waiter;
         const returned = child && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
           && child.authority?.board.id === board && child.authority.node === node
           && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
@@ -82,11 +83,9 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         // An aborted recovery can leave only a refused attempt with no run.
         const withdrawn = returned && !queued && (child.unstartedRun === child.run.id || (attempt?.run?.id === child.run.id
           && (attempt.reason?.code === "RUN_CANCELLED" || subagentRegistry.reportOf(child.ref)?.state === "cancelled")));
-        // A child may finish its step before its final reply. Only a live attempt in
-        // this exact step delays the dispatcher's implicit wait for that reply.
-        const finishedStep = child && (found?.state === "succeeded" || found?.state === "failed")
-          && attempt?.run?.id === child.run.id && child.authority?.board.id === board && child.authority.node === node
-          && child.authority.generation === found.generation;
+        // Only the dispatcher follows a helper's reply on a step it opened itself. Other observers see the step's own outcome.
+        const finishedStep = worked && (found?.state === "succeeded" || found?.state === "failed")
+          && (child.authority.node === node ? child.authority.generation === found.generation : observed && attempt.generation === found.generation);
         // Back with the dispatcher without a word on the step: the run's own report says whether it went well.
         // A step it reported as blocked did not, however its run ended.
         const back = returned && found.state !== "blocked" && !queued && !withdrawn && attempt?.run?.id === child.run.id;
