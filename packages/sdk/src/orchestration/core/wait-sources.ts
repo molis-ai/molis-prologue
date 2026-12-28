@@ -13,9 +13,25 @@ export function openQuestion(pendings: readonly Pending[]) {
   return pendings.filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
 }
 
+function directParent(boards: Pick<RunBoard, "get" | "attemptOf">, run: string) {
+  const at = boards.attemptOf({ kind: "run", id: run, revision: 1 });
+  if (!at) return;
+  const nodes = boards.get(at.board).nodes;
+  const child = nodes.find(one => one.id === at.node && one.generation === at.generation);
+  const parent = child?.parent && nodes.find(one => one.id === child.parent);
+  return parent && parent.assignee?.kind === "session"
+    ? { session: parent.assignee.id, generation: parent.generation } : undefined;
+}
+
+/** Offering and opening an information request use the same live, distinct recipient. */
+export function questionParentOf(boards: RunBoard, run: string, session: string | undefined) {
+  const parent = directParent(boards, run);
+  return parent?.session === session ? undefined : parent;
+}
+
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">, delivery: Pick<DeliveryBox, "factsAt" | "replyTo">,
-  boards: Pick<RunBoard, "get">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
+  boards: Pick<RunBoard, "get" | "attemptOf">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
   subagentRegistry: Pick<SubagentRegistry, "links" | "linkForSession" | "reportOf" | "settledOf">, parents: ReadonlyMap<string, string>, access: BoardAccess | undefined): WaitSources {
   return {
     // A step on another board: the App's board rule says whether this session may read it.
@@ -46,12 +62,18 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       }
     },
     // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
-    question: (board, node) => {
+    question: (board, node, dispatcher) => {
       let step;
       try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
       if (step?.assignee?.kind !== "session") return undefined;
       const asked = openQuestion(effects.pendings.openOf(step.assignee.id));
-      return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
+      if (!asked) return;
+      // A helper may move after the wait was armed. Follow the run that opened the question, not the original node.
+      const run = asked.origin?.run;
+      const child = dispatcher && run && subagentRegistry.linkForSession(step.assignee.id, run);
+      const forPerson = child && child.parentSession.id === dispatcher && child.authority?.board.id === board
+        && asked.purpose !== "information" && directParent(boards, child.run.id)?.session === child.session.id;
+      return { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs, ...(forPerson && { forPerson: true }) };
     },
     // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the
     // approval it answered and links the effect to a new one, so the effect's current approval is the one that says how it

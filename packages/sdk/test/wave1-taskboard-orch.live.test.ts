@@ -589,6 +589,126 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 20_000);
 
+  it.each(["assigned", "descendant", "reopen", "interrupted"] as const)("a helper cannot ask itself for information (%s)", async mode => {
+    const storageRoot = tempDir("prologue-w1-child-question-");
+    const ask = Promise.withResolvers<void>();
+    let runtime!: Runtime, board = "", step = "", sent = false, ready = false, reported = false;
+    const server = await startModelServer(async (_body, user) => {
+      if (!user.includes("CHECK-RECEIPTS")) {
+        if (!sent) {
+          sent = true;
+          return openaiToolCall("send", "dispatch-subagent", { instruction: "CHECK-RECEIPTS", idempotencyKey: "check", background: true, tools: ["board-plan", "board-open", "board-report", "ask-user"] });
+        }
+        await until(() => ready, "the helper holds its step");
+        return openaiSay("handed out");
+      }
+      const ref = mintRef("task-board", board), current = runtime.boards.get(ref);
+      if (!step) {
+        step = runtime.subagents.list()[0]!.authority!.node;
+        if (mode !== "assigned") {
+          const parent = step;
+          step += ".receipts";
+          return openaiToolCall("plan", "board-plan", { version: current.version, nodes: [{ id: step, parent, title: "receipts", ...NODE }] });
+        }
+      } else if (current.nodes.find(one => one.id === step)?.state === "ready") return openaiToolCall("open", "board-open", { node: step });
+      if (!ready) {
+        ready = true;
+        await ask.promise;
+        return openaiToolCall("question", "ask-user", { purpose: "information", why: "Which receipts?" });
+      }
+      if (!reported) {
+        reported = true;
+        return openaiToolCall("report", "board-report", { board, version: current.version, node: step, note: "checked May", state: "succeeded" });
+      }
+      return openaiSay("all receipts present");
+    });
+    let block = false, missed = false;
+    const boot = () => {
+      const host = createNodeHost({ storageRoot }), commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async row => {
+        if (block && row.kind.endsWith("~waits")) {
+          missed = true;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the question is saved before the observation");
+        }
+        return commit(row);
+      };
+      return createRuntime({ app: APP, host, preset: "local-agent",
+        network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+        collaborationHost: { async admitDispatch() { return { admit: true }; } },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    };
+    runtime = await boot();
+    try {
+      const session = await runtime.sessions.create(), cred = await runtime.credentials.write({ label: "k", secret: { plaintext: freshSecret() } });
+      const task = await boardOf(runtime.boards, { keepFinished: 10, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      board = task.ref.id;
+      const { run } = await runtime.startAgentRun({ session, collaboration: { board, node: "root" },
+        start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: cred.ref, messages: [{ role: "user", text: "check the figures" }] },
+        agent: { idempotencyKey: "handoff", mode: "build" } });
+      expect((await waitTerminal(run)).type).toBe("completed");
+      const at = (id: string) => runtime.boards.get(task.ref).nodes.find(one => one.id === id)!;
+      await until(() => at("root").continuation?.state === "armed", "waiting for the helper");
+      const wait = () => runtime.waits.list({ session: session.ref.id }).find(one => one.scope.kind === "board-step")!;
+      expect(wait().on).toMatchObject([{ kind: "node", node: step }]);
+      const child = runtime.subagents.list()[0]!;
+      block = mode === "interrupted";
+      ask.resolve();
+      const pending = () => runtime.effects.pendings.openOf(child.session.id)[0];
+      await until(() => pending() !== undefined, "the helper asked");
+      const question = pending()!;
+      if (mode === "assigned") {
+        expect(question).toMatchObject({ purpose: "information", questionParent: { session: session.ref.id, generation: at("root").generation } });
+        await until(() => at("root").continuation?.state === "eligible", "the parent can supply the information");
+        expect(wait().observations[0]).toMatchObject({ fact: "node-asks", source: { ref: question.ref.id } });
+        return;
+      }
+      expect(question.purpose).toBeUndefined();
+      expect(question.questionParent).toBeUndefined();
+      if (block) await until(() => missed, "the observation could not be written");
+      else await until(() => wait().observations[0]?.source?.ref === question.ref.id, "the question stays with the person");
+      let expectedVersion;
+      if (mode !== "descendant") {
+        await runtime.shutdown();
+        block = false;
+        runtime = await boot();
+        await runtime.sessions.open(session.ref);
+        const original = (await runtime.sessions.inspectRecovery(child.session)).runs.find(one => one.ref.id === child.run.id);
+        expect(original?.canAnswer).toBe(true);
+        expectedVersion = original!.version;
+      }
+      expect(at("root").continuation?.state).toBe("armed");
+      expect(wait()).toMatchObject({ state: "waiting", observations: [{ status: "pending", source: { ref: question.ref.id } }] });
+      // A session observation is not the automatic continuation, even for the same parent.
+      for (const asks of [{}, { since: question.preparedAtMs }]) {
+        const seen = await runtime.waits.arm({ session: session.ref, reason: "observe the question", arrangement: {
+          scope: { kind: "session", session: session.ref }, mode: "all", until: "settled", early: true,
+          on: [{ kind: "node", board, node: step, asks }] } });
+        expect(seen.wait.observations[0]).toMatchObject({ fact: "node-asks", source: { ref: question.ref.id } });
+      }
+      const request = { session: child.session, run: child.run, pending: question.ref,
+        answer: { kind: "text" as const, text: "May" }, ...(expectedVersion !== undefined && { expectedVersion }) };
+      if (mode === "descendant") {
+        await expect(runtime.answerAndContinue({ ...request, fromParent: { run: child.run, basis: "the receipts" }, assertCurrent() {} }))
+          .rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      }
+      const result = await runtime.answerAndContinue(request);
+      if (mode !== "descendant") {
+        expect(result.status).toBe("queued");
+        expect((await runtime.effects.pendings.read(question.ref))?.state).toBe("settled");
+        expect(at("root").continuation?.state).toBe("armed");
+        return;
+      }
+      expect(result.status).toBe("delivered");
+      await until(() => at("root").continuation?.state === "eligible", "the helper's result arrived");
+      expect(wait().observations[0]?.fact).not.toBe("node-asks");
+      expect(runtime.waits.list({ session: session.ref.id }).filter(one => one.scope.kind === "board-step")).toHaveLength(1);
+    } finally {
+      ask.resolve();
+      await runtime.shutdown();
+      await server.close();
+    }
+  }, 30_000);
+
   it.each(["accepted", "completed", "in flight"])("clean handoff preserves exactly one unread report (%s)", async phase => {
     const storageRoot = join(tempDir("prologue-unread-report-"), "store");
     let turn = 0;

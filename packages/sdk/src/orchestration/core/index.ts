@@ -175,6 +175,6 @@ export { assertSubagentModel, routeSubagentModel } from "./subagent-model.js";
 
 export { appWaits, type AppWaits } from "./waits.js";
 export { appBackground, describeCommandProgress, type AppBackground } from "./background.js";
-export { waitSources, sessionLineage, openQuestion } from "./wait-sources.js";
+export { waitSources, sessionLineage, openQuestion, questionParentOf } from "./wait-sources.js";
 export { checkedAgainstParams } from "./external-checks.js";
 export { stepReports, prepareWaitStepCancellation } from "./continuations.js";
