@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { testNodeHost } from "./support/node-host.js";
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
@@ -49,6 +50,20 @@ async function send(url: string) {
 }
 
 describe("Node Host 报回来的重试信号", () => {
+  const retryAfter: [string, number | null][] = JSON.parse(readFileSync(
+    new URL("../../../crates/prologue-host-tauri/tests/fixtures/retry-after.json", import.meta.url), "utf8",
+  ));
+  it.each(retryAfter)("和原生 Host 用相同的等待时间：%j", async (header, expected) => {
+    const { server, port } = await replying(429, { "retry-after": header });
+    try {
+      const inspected = await send(`http://127.0.0.1:${port}/v1`);
+      expect(inspected.retryable).toBe(true);
+      expect(inspected.retryAfterMs).toBe(expected ?? undefined);
+    } finally {
+      server.close();
+    }
+  });
+
   it("429 带 `Retry-After` 时，报可重试并带上对方给的秒数", async () => {
     const { server, port } = await replying(429, { "retry-after": "2" });
     try {

@@ -209,19 +209,24 @@ const DROPPED_CONNECTION: ReadonlySet<string> = new Set([
  * `Retry-After` 可以是秒数，也可以是 HTTP 日期。两种都读，读不动就
  * 当没给——**读错一个数比没有更糟**，会让引擎等一个凭空来的时长。
  */
-function parseRetryAfter(header: string | null, nowMs: number): number | undefined {
-  if (header === null) {
-    return undefined;
+function parseRetryAfter(text: string | null, nowMs: number): number | undefined {
+  if (!text) return undefined;
+  // 两个 Host 都接受供应方给的小数秒。空串、进制前缀和指数不是等待秒数。
+  if (/^[0-9.]+$/.test(text)) {
+    const ms = Math.round(Number(text) * 1000);
+    return Number.isSafeInteger(ms) ? ms : undefined;
   }
-  const seconds = Number(header.trim());
-  if (Number.isFinite(seconds)) {
-    return seconds > 0 ? Math.round(seconds * 1000) : 0;
-  }
-  const at = Date.parse(header);
-  if (Number.isNaN(at)) {
-    return undefined;
-  }
-  return Math.max(0, at - nowMs);
+  // 和原生 Host 一样只读 IMF-fixdate，不能把任意能被 Date.parse 猜到的字符串当作等待指令。
+  if (text.length !== 29) return undefined;
+  // JS 会给低年份补世纪，也不能直接表示闰秒。验回原文，拒绝被滚到下个月的日期。
+  const leap = text.endsWith("23:59:60 GMT");
+  const shown = leap ? text.replace("23:59:60 GMT", "23:59:59 GMT") : text;
+  const date = new Date(shown);
+  const year = Number(shown.slice(12, 16));
+  if (year === 0) return undefined;
+  if (year < 100) date.setUTCFullYear(year);
+  if (date.toUTCString() !== shown) return undefined;
+  return Math.max(0, date.getTime() + (leap ? 1000 : 0) - nowMs);
 }
 
 /**
