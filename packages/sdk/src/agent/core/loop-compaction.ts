@@ -16,6 +16,8 @@ import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
   coveredBy,
+  madeFrom,
+  partsIn,
   toldIn,
   firstUnseen,
   givenOnce,
@@ -193,8 +195,7 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
     if (publish) {
       const snapshots = next.history.filter(record => record.snapshot);
       try {
-        await publish({ covered, told: toldIn(next.history), released: true, parts: snapshots.map(record => record.snapshot!.part),
-          sources: [...new Set(snapshots.flatMap(record => record.observationIds ?? []))],
+        await publish({ covered, told: toldIn(next.history), released: true, parts: partsIn(next.history),
           volatile: snapshots.some(record => record.memory || record.skillAccess) }, () => {
           if (halted()) throw createPrologueError("CANCELLED", "The checkpoint is no longer current.");
         });
@@ -307,7 +308,7 @@ export function createCompactOnce(parts: {
     // The reasoning in that request may quote anything it was ever shown, also what this window no longer names.
     const quoting = prepared.projected.some(hasThinking) ? thinking : undefined;
     const quotable = quoting ? quoting.quotable((await input.run.now()).wallTimeMs) : [];
-    const madeFrom = (): readonly string[] => [...new Set([...(sawRequest ? prepared.projected : summarized).flatMap(record => record.observationIds ?? []),
+    const sourcesShown = (): readonly string[] => [...new Set([...(sawRequest ? prepared.projected : summarized).flatMap(record => record.observationIds ?? []),
       ...(sawRequest ? quotable ?? [] : [])])];
     const skillChecks = [...new Set(summarized.flatMap(record => record.skillAccess ? [record.skillAccess] : []))];
     const skillAccess = skillChecks.length === 0 ? undefined
@@ -424,12 +425,11 @@ export function createCompactOnce(parts: {
             windowTokens, keepTailRatio: input.guards.keepTailRatio, counter: input.guards.tokenCounter, threshold: input.guards.compactAboveTokens })?.history }),
         });
         if (built.kind === "skip") { settle({ status: "skipped" }); return; }
-        const sources = madeFrom();
+        const sources = sourcesShown(), accepted = madeFrom(built.history, sources, skillAccess);
         if (publish) {
           const lastCheck = hasReferences || sources.length > 0 ? (await input.run.now()).wallTimeMs : 0;
-          const parts = built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []);
           const covered = coveredBy(prepared.projected, built.history);
-          await publish({ parts, covered, told: toldIn(built.history), sources, ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
+          await publish({ parts: partsIn(accepted), covered, told: toldIn(built.history), ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
             if (input.work.canUseObservation && sources.some(id => !input.work.canUseObservation!(id, lastCheck))) {
               lostSource = true;
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before the checkpoint commit.");
@@ -438,11 +438,7 @@ export function createCompactOnce(parts: {
           });
           if (halted()) { settle({ status: "cancelled" }); return; }
         }
-        candidate = sources.length || skillAccess
-          ? { ...built, history: built.history.map(record => record.snapshot
-              ? { ...record, ...(sources.length && { observationIds: sources }), ...(skillAccess && { skillAccess }) }
-              : record) }
-          : built;
+        candidate = { ...built, history: accepted };
         settle({ status: "compacted" });
       })
       .catch((error: unknown) => {

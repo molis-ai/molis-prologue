@@ -36,9 +36,10 @@ import {
   type InstructionFile,
   type NestedRule,
   type RelevanceJudge,
+  toldName,
 } from "../../context/core/index.js";
 
-import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
+import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
@@ -480,6 +481,7 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
       source: message.source,
       preserve: message.preserve,
       ...(original?.snapshot && { snapshot: original.snapshot }),
+      ...(original?.place && { place: original.place }),
       ...(original?.wire && { wire: original.wire }),
       ...(original?.told && { told: { name: toldRow(original.told.name, original.told.part), runId: original.told.runId } }),
       ...(original?.memory && { memory: original.memory }),
@@ -487,6 +489,7 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
       ...(original?.cursor && { cursor: original.cursor }),
       ...(original?.settled && { settled: original.settled }),
       ...(original?.receipt !== undefined && { receipt: original.receipt }),
+      ...(original?.receiptWithdrawn !== undefined && { receiptWithdrawn: original.receiptWithdrawn }),
       ...(original?.standing && { standing: original.standing }),
       ...(original?.released && { released: original.released }),
       ...(original?.nudge && { nudge: original.nudge }),

@@ -317,9 +317,8 @@ export type PublishCheckpoint = (next: {
   readonly volatile: boolean;
   /** Content was taken out that no part stands for. */
   readonly released?: true;
-  readonly sources?: readonly string[];
-  readonly parts: readonly import("../../context/core/index.js").SnapshotPart[];
-  readonly covered: readonly { readonly runId?: string; readonly through: import("../../context/core/index.js").RunReach }[];
+  readonly parts: readonly import("../../context/core/index.js").PlacedPart[];
+  readonly covered: readonly import("../../context/core/index.js").HistoryPlace[];
   readonly told?: readonly { readonly runId?: string; readonly name: string }[];
 }, assertActive: () => void) => Promise<void>;
 

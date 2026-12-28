@@ -89,8 +89,8 @@ export function releaseHistory(input: {
   const history = compactionProjection(input.history);
   const reduce = (rows: Rows, cut: number): Rows => reduceBefore({
     history: rows, cut,
-    // 上一份摘要还在就接着用；它没盖到的那些拿掉了，照样要说一声。
-    standsIn: cut < 1 ? [] : [...rows.slice(0, cut).filter(record => record.snapshot), releasedNote()],
+    // 以前的摘要还在就接着用，留在原来的位置；它们没盖到的那些拿掉了，照样要说一声。
+    keepSnapshots: true, standsIn: cut < 1 ? [] : [releasedNote()],
   });
 
   const newest = newestStep(history);

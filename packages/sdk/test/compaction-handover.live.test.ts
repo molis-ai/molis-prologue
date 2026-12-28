@@ -404,6 +404,41 @@ it("跑到一半上一份摘要的来源被收回，或先丢过旧内容：之�
   }, { files: Object.fromEntries("abdefg".split("").map((name) => [`${name}.txt`, file(name.toUpperCase().repeat(4))])), toolNames: ["read"] });
 });
 
+it("重启后各份摘录回到原来的位置；收回其中一份的来源，只有那一份作废，它盖住的那一段照原始记录读", async () => {
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const refs: Parameters<ReturnType<Lab["runtime"]>["resources"]["revoke"]>[0][] = [];
+    /** Picks the first words of each large file. */
+    const compactor: ContextCompactor = ({ older }) => Promise.resolve({ excerpts: ["ONE", "TWO"].flatMap((tag) => {
+      const record = older.findIndex((row) => row.text.includes(`${tag}-HEAD`));
+      return record < 0 ? [] : [{ record, text: `${tag}-HEAD` }];
+    }) });
+    const keep = (event: ModelEvent) => { if (event.type === "tool-result" && event.resourceRef) refs.push(event.resourceRef); };
+    await round("one", "First matter.", [read("a.txt"), read("one.txt")], { ...roomy, onEvent: keep });
+    await round("two", "Second matter.", [read("b.txt"), read("two.txt")], { ...roomy, onEvent: keep });
+    let results = 0;
+    const seen = await round("three", "Third matter.", [read("c.txt"), read("c.txt")], { ...roomy, keepTailRatio: 0.001, compactor,
+      onEvent: (event, control) => { if (event.type === "tool-result" && ++results === 1) control.compact(); } });
+    expect(kinds(seen)).toContain("compacted");
+    expect(refs).toHaveLength(2);
+    await restart();
+    await round("four", "Fourth matter.", [], roomy);
+    const order = (body: string) => ["First matter.", "ONE-HEAD", "Second matter.", "TWO-HEAD", "Third matter."].map((words) => body.indexOf(words));
+    const reopened = order(bodies.at(-1)!);
+    expect(reopened).toEqual([...reopened].sort((one, next) => one - next));
+    expect(reopened).not.toContain(-1);
+
+    await runtime().resources.revoke(refs[1]!);
+    await round("five", "Fifth matter.", [], roomy);
+    const body = bodies.at(-1)!;
+    expect(body).toContain("[retained tool-result read:");
+    expect(body.indexOf("ONE-HEAD")).toBeLessThan(body.indexOf("Second matter."));
+    expect(body).not.toContain("TWO-HEAD");
+    // The step itself is back as it was recorded, without what was taken back.
+    for (const words of ["two.txt", "BBBB"]) expect(body).toContain(words);
+    for (const words of ["one.txt", "AAAA"]) expect(body).not.toContain(words);
+  }, { files: { ...files, "one.txt": huge("ONE"), "two.txt": huge("TWO") }, toolNames: ["read", "read-resource"] });
+});
+
 it("上一跑停在一大批结果上，这一跑摘要写不成：截短它们接着做", async () => {
   const names = "abcdefgh".split("");
   await lab(async ({ round, bodies }) => {

@@ -63,6 +63,9 @@ export function toolReceiptFact(step: {
 /** The line of a step that read what the App may take back (`readFrom`): what was done stays known, and none of what it read is quoted. */
 export const READ_FROM_ANOTHER = "[What it returned was read from another source, and is not repeated here.]";
 
+/** What stands where an output was, once it may no longer be used. */
+export const WITHDRAWN_OUTPUT = "[The full observation is no longer available.]";
+
 /** What was called, for a summarizer: a path or a command stays readable, a file body does not. */
 export function toolCallFact(call: { readonly id: string; readonly name: string; readonly input: unknown }): Readonly<Record<string, unknown>> {
   return { kind: "tool-call", name: call.name, callId: call.id, input: clip(JSON.stringify(clipInput(call.input)), INPUT_CHARS) };
