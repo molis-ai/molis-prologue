@@ -1208,6 +1208,7 @@ describe("memory-current-projection", () => {
     let wallTime = Date.now();
     let afterPrepare: () => Promise<void> = async () => undefined;
     let onTool: (turn: number, memory: AgentMemoryControl) => Promise<string> = async () => "App action completed";
+    let whileSummarizing: (summaries: number) => Promise<void> = async () => undefined;
     const server = createServer(async (request, response) => {
       let raw = ""; for await (const chunk of request) raw += chunk;
       requests.push(JSON.parse(raw) as Wire);
@@ -1258,7 +1259,7 @@ describe("memory-current-projection", () => {
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     return { runtime, entries, requests, compacted, inGrant, continueGrant,
       revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },
-      setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; },
+      setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; }, setSummarizing(fn: typeof whileSummarizing) { whileSummarizing = fn; },
       async start(pinned: readonly MemoryRecord[] = [entries[0]!]) {
         const started = await runtime.startAgentRun({ session,
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Perform the App action and continue answering." }] },
@@ -1266,6 +1267,7 @@ describe("memory-current-projection", () => {
             memory: { recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit", pinned: pinned.map((entry) => entry.ref), scopes: [OWNER], budgetChars: 2000, budgetTokens: 2000 } },
           ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async ({ older, retained = [] }) => {
             const text = [...retained, ...older].map((one) => one.text).join("\n"); compacted.push(text);
+            await whileSummarizing(compacted.length);
             return !older.some((one) => one.role === "tool-result") ? text
               : text.includes(TEXT) || text.includes(SUMMARY) ? SUMMARY : "Earlier App observations were summarized without saved conventions.";
           } } : {}),
@@ -1337,6 +1339,40 @@ describe("memory-current-projection", () => {
       const summary = result.events.find((event) => event.type === "memory-context" && event.status === "response-observed" && event.parts.some((part) => part.form === "summary"));
       expect(summary).toMatchObject({ references: f.entries.map((entry) => ({ id: entry.ref.id, version: 1 })) });
       expect(result.events.findLast((event) => event.type === "memory-context")).toMatchObject({ status: "response-observed", references: [], tokens: 0 });
+    } finally { await f.close(); }
+  }, 20_000);
+
+  // A summary takes seconds. What it was made from, and what stands beside it, may be taken back or changed meanwhile.
+  it.each(["disable", "edit", "purge"] as const)("a memory met by %s while its summary is written leaves the next request, and so does the summary", async (action) => {
+    const f = await fixture({ compact: true, rounds: 5 });
+    try {
+      const entry = f.entries[0]!; let sent = 0;
+      f.setSummarizing(async () => {
+        if (sent || !f.compacted.at(-1)!.includes(TEXT)) return;
+        sent = f.requests.length;
+        const options = { expectedVersion: 1, operationId: `summarizing-${action}` };
+        if (action === "disable") await f.runtime.memory.disable(entry.ref, "person opted out", options);
+        else if (action === "edit") await f.runtime.memory.update(entry.ref, { text: UPDATED }, options);
+        else await f.runtime.memory.purge(entry.ref, options);
+      });
+      const result = await terminal((await f.start()).run);
+      expect(result.terminal, JSON.stringify(result.terminal)).toMatchObject({ type: "completed" });
+      expect(sent, "the summary was written while the Run went on").toBeGreaterThan(0);
+      const later = JSON.stringify(f.requests.slice(sent));
+      for (const gone of [TEXT, UPDATED, SUMMARY]) expect(later).not.toContain(gone);
+      expect(f.requests).toHaveLength(6);
+      expect(result.events.some((event) => event.type === "memory-recalled" && event.unavailable.includes(entry.ref.id))).toBe(true);
+    } finally { await f.close(); }
+  }, 20_000);
+
+  it("a permission withdrawn while the summary is written still ends the Run, with nothing more sent", async () => {
+    const f = await fixture({ compact: true, rounds: 5 });
+    try {
+      let sent = 0;
+      f.setSummarizing(async () => { if (!sent && f.compacted.at(-1)!.includes(TEXT)) { sent = f.requests.length; f.revoke(); } });
+      const result = await terminal((await f.start()).run);
+      expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
+      expect(f.requests).toHaveLength(sent);
     } finally { await f.close(); }
   }, 20_000);
 
@@ -2136,9 +2172,9 @@ describe("memory-context-compaction", () => {
       expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
       expect(f.requests).toHaveLength(2); // At threshold 1 the second read leaves a complete first round to summarize.
       expect(JSON.stringify(f.requests)).not.toContain(SUMMARY);
-      const final = result.events.filter((event): event is Receipt => event.type === "memory-context").at(-1)!;
-      expect(final).toMatchObject({ status: "not-dispatched", parts: [{ form: "summary" }] });
-      expect(final.references[0]).toMatchObject({ id: f.entry.ref.id, version: f.entry.version });
+      // Refused as the history is checked again after the summary, before a request with it is even prepared.
+      expect(result.events.filter((event): event is Receipt => event.type === "memory-context")
+        .every((event) => event.parts.every((part) => part.form !== "summary"))).toBe(true);
       expect(result.events.filter((event) => event.type === "retry-waiting" || event.type === "fallback")).toEqual([]);
     } finally { await f.close(); }
   }, 30_000);
