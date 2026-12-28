@@ -90,6 +90,7 @@ export interface ConditionObservation {
   readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation" | "node-called-off" | "node-asks";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
+  /** For a node question, its ref and revision. For the dispatcher's observed end, just the node attempt's id as version. */
   readonly source?: { readonly ref?: string; readonly version?: string };
   /** Bounded; never the owner's own content. */
   readonly note?: string;
@@ -137,7 +138,9 @@ export interface WaitSources {
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
-  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number;
+  node(board: string, node: string, waiter?: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number;
+    /** The exact attempt, only for the session that dispatched it. */
+    readonly attempt?: string;
     /** The session a subagent of this step has still to report to: its run or its last word is not in yet. */
     readonly reportingTo?: string;
     /** The subagent's run went well, though its step came back to the one that dispatched it without being reported on. */

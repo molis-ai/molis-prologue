@@ -936,7 +936,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 25_000);
 
-  it.each(["normal", "report", "dispatch"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
+  it.each(["normal", "report", "dispatch", "descendant"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
     const home = tempDir("prologue-w1-t3b-open-");
     const storeRoot = join(home, "store");
     let runtime!: Runtime;
@@ -987,6 +987,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         if (childTurn === 4) return openaiToolCall("c4", "board-open", { node: "k1.b" });
         // Finish k1.a
         if (childTurn === 5) return openaiToolCall("c5", "board-report", { board: boardId, version: version(), node: "k1.a", note: "a done", state: "succeeded" });
+        if (mode === "descendant") return openaiSay("finished part a");
         // Now take up k1.b (unblocked by k1.a!)
         if (childTurn === 6) return openaiToolCall("c6", "board-open", { node: "k1.b" });
         // Finish k1.b
@@ -1038,6 +1039,22 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       expect(end.type, JSON.stringify(end)).toBe("completed");
 
       const child = runtime.subagents.list()[0]!;
+      if (mode === "descendant") {
+        // The dispatcher observes the step where this run stopped, even though its authority began on k1.
+        const part = runtime.boards.get(board.ref).nodes.find(node => node.id === "k1.a")!;
+        expect(part.state).toBe("succeeded");
+        const observe = async (viewer: typeof session) => (await runtime.waits.arm({
+          session: viewer.ref, reason: "observe part a", arrangement: {
+            scope: { kind: "session", session: viewer.ref }, mode: "all", until: "settled",
+            on: [{ kind: "node", board: boardId, node: part.id }],
+          },
+        })).wait.observations[0]!;
+        const other = await observe(await runtime.sessions.create());
+        expect(other.status).toBe("satisfied");
+        expect(other.source).toBeUndefined();
+        expect(await observe(session)).toMatchObject({ status: "satisfied", source: { version: part.attempts.at(-1)!.id } });
+        return;
+      }
       const childSession = (await runtime.sessions.open(child.session))!;
       const childResults = (await childSession.replay(child.run))
         .filter((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result");
