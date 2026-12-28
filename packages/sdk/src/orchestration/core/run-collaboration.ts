@@ -393,7 +393,8 @@ export async function armBackgroundWake(input: {
 }): Promise<void> {
   const { boards, binding, session } = input;
   const ref = mintRef("task-board", binding.board);
-  const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
+  const nodes = boards.get(ref).nodes;
+  const step = nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
   type Candidate = { child: SubagentHandle; on: WaitCondition; name: string; node: string; attempt: string; forPerson: string | undefined };
@@ -409,11 +410,15 @@ export async function armBackgroundWake(input: {
       ? { board: child.authority.board, node: child.authority.parentNode, generation: child.authority.parentGeneration }
       : boards.attemptOf(child.parentRun);
     if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;
-    const at = boards.attemptOf(child.run);
-    const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
-    if (at === undefined || node === undefined || (active && node.state === "cancelled")) continue;
+    // A helper can open several steps in one run. The dispatcher waits for the work it handed out,
+    // including a new run on that assignment after the person answers a parked question.
+    const assigned = child.authority ?? boards.attemptOf(child.run);
+    if (assigned?.board.id !== binding.board) continue;
+    const node = nodes.find(one => one.id === assigned.node), attempt = node?.attempts.at(-1);
+    if (!node || attempt?.run?.id !== child.run.id || attempt.session.id !== (child.runSession ?? child.session).id
+      || (active && node.state === "cancelled")) continue;
     (active ? going : finished).push({
-      child, on: { kind: "node", board: at.board.id, node: at.node, asks: {} }, node: at.node, attempt: at.attempt,
+      child, on: { kind: "node", board: binding.board, node: node.id, asks: {} }, node: node.id, attempt: attempt.id,
       forPerson: input.interrupted && active ? input.questionForPerson?.(child) : undefined,
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
     });
