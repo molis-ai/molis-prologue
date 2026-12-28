@@ -8,6 +8,11 @@ import type { SubagentRegistry } from "./subagent.js";
 import type { RunBoard } from "./taskboard.js";
 import type { WaitSources } from "./waits.js";
 
+/** Dispatch and observation must agree on which open request belongs to this step. Approvals belong to their effects. */
+export function openQuestion(pendings: readonly Pending[]) {
+  return pendings.filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+}
+
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">, delivery: Pick<DeliveryBox, "factsAt" | "replyTo">,
   boards: Pick<RunBoard, "get">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
@@ -45,7 +50,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       let step;
       try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
       if (step?.assignee?.kind !== "session") return undefined;
-      const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+      const asked = openQuestion(effects.pendings.openOf(step.assignee.id));
       return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
     },
     // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the

@@ -90,7 +90,10 @@ export interface ConditionObservation {
   readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation" | "node-called-off" | "node-asks";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
-  /** For a node question, its ref and revision. For the dispatcher's observed end, just the node attempt's id as version. */
+  /**
+   * A pending node's ref alone identifies the question left for the person. A satisfied node-asks carries the question's ref and revision.
+   * For the dispatcher's observed end, just the node attempt's id as version.
+   */
   readonly source?: { readonly ref?: string; readonly version?: string };
   /** Bounded; never the owner's own content. */
   readonly note?: string;
@@ -357,6 +360,11 @@ export function judgeWait(mode: WaitArrangement["mode"], until: WaitArrangement[
   return statuses.some((status) => status === "failed") ? "failed" : "waiting";
 }
 
+/** A Run that just ended can leave questions for the person, in the order of its chosen conditions. */
+export type RunWaitRequest = Parameters<WaitRegistry["arm"]>[0] & {
+  readonly questionsForPerson?: readonly (string | undefined)[];
+};
+
 interface WaitRegistryInput {
   readonly onCommandExitObserved?: (session: string, id: string) => void;
   readonly ownsRun?: (session: string, run: string) => boolean;
@@ -620,7 +628,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     return undefined;
   };
   const registry: WaitRegistry = {
-    async arm(submitted, at, admission = limits) {
+    async arm(submitted: RunWaitRequest, at, admission = limits) {
       const request = structuredClone(submitted);
       return inTurn(() => effect(request, async (current, lastArchive) => {
         const nowMs = at ?? await input.now();
@@ -686,7 +694,10 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           ...(external ? { checks: { generation: 1, planned: 0, ...(Number.isFinite(maxNoteChars) && { maxNoteChars }), progress: on.map((condition) => condition.kind === "external"
             ? { attempt: 0, errors: 0, nextAtMs: nowMs + condition.check.schedule!.firstMs! } : null) } } : {}),
           ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
-          observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
+          observations: on.map((_, index) => {
+            const ref = request.runEnded ? request.questionsForPerson?.[index] : undefined;
+            return { status: "pending" as const, atMs: nowMs, ...(ref !== undefined && { source: { ref } }) };
+          }), createdAtMs: nowMs,
         };
         const { ref, ...value } = wait;
         readStoredWait({ id: ref.id, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });

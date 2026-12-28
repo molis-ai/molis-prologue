@@ -5,24 +5,31 @@ import type { RunBinding } from "./taskboard-contract.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
 
-/** Exact identities from the same session and board generation, independent of clock order. */
-export function heardQuestions(history: Iterable<HeldWait>, session: string, binding: RunBinding) {
-  const heard = new Map<string, Set<string>>();
+// A late question can also be pending at the deadline. It still carries its revision and was never delivered.
+function leftForPerson(one: ConditionObservation | undefined) {
+  return one?.status === "pending" && one.source?.version === undefined ? one.source?.ref : undefined;
+}
+
+/** A sibling may have woken the parent while a question was left for the person. Only a satisfied question was delivered. */
+export function priorQuestions(history: Iterable<HeldWait>, session: string, binding: RunBinding) {
+  const questions = new Map<string, Map<string, "satisfied" | "pending">>();
   for (const previous of history) {
     const { scope } = previous;
     // Going on early on a failure told of the questions open at that moment as well.
     const told = previous.state === "satisfied" || previous.early && previous.state === "failed";
-    if (!told || previous.by !== "agent" && !previous.early || previous.session.id !== session
+    if ((!told && !previous.continued) || (previous.by !== "agent" && !previous.early) || previous.session.id !== session
       || scope.kind !== "board-step" || scope.board !== binding.board || scope.node !== binding.node || scope.generation !== binding.generation) continue;
     previous.on.forEach((condition, i) => {
       const one = previous.observations[i];
-      if (condition.kind !== "node" || !condition.asks || condition.board !== binding.board || !one?.source?.ref || one.status !== "satisfied") return;
-      const refs = heard.get(condition.node) ?? new Set<string>();
-      refs.add(one.source.ref);
-      heard.set(condition.node, refs);
+      if (condition.kind !== "node" || !condition.asks || condition.board !== binding.board || !one?.source?.ref) return;
+      const status = leftForPerson(one) ? "pending" : told && one.status === "satisfied" ? "satisfied" : undefined;
+      if (!status) return;
+      const refs = questions.get(condition.node) ?? new Map<string, "satisfied" | "pending">();
+      if (refs.get(one.source.ref) !== "satisfied") refs.set(one.source.ref, status);
+      questions.set(condition.node, refs);
     });
   }
-  return heard;
+  return questions;
 }
 
 /** A question can settle a wait without ending the step or delivering a report. */
@@ -144,7 +151,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       timerFired = true;
       done.abort();
     });
-    let heard: ReturnType<typeof heardQuestions> | undefined;
+    let questions: ReturnType<typeof priorQuestions> | undefined;
     const look = async (condition: WaitCondition, index: number): Promise<ConditionObservation> => {
       const prior = wait.observations[index];
       const check = async (): Promise<ConditionObservation> => {
@@ -158,10 +165,16 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
             anchored[index] = { ...condition, stderrCursor };
           } : undefined;
         const one = await observe(condition, nowMs, wait.session.id, prior, signal, wait.early === true, anchor);
-        if (one.source?.ref && condition.kind === "node" && condition.asks && condition.asks.since === undefined
+        if (condition.kind === "node" && condition.asks && condition.asks.since === undefined
           && (wait.by === "agent" || wait.early) && wait.scope.kind === "board-step" && wait.scope.board === condition.board) {
-          heard ??= heardQuestions(history.values(), wait.session.id, wait.scope);
-          if (heard.get(condition.node)?.has(one.source.ref)) return { status: "pending", atMs: nowMs };
+          // A new question can arrive at the same clock reading, or an earlier one. Only the original decision stays with the person.
+          const left = leftForPerson(prior);
+          if (prior && left && (one.status === "pending" || one.source?.ref === left)) return prior;
+          if (one.source?.ref) {
+            questions ??= priorQuestions(history.values(), wait.session.id, wait.scope);
+            const previous = questions.get(condition.node)?.get(one.source.ref);
+            if (previous) return { status: "pending", atMs: nowMs, ...(previous === "pending" && { source: { ref: one.source.ref } }) };
+          }
         }
         if (deadlineMs === undefined || condition.kind === "external" || signal.aborted) return one;
         return { ...one, atMs: Math.max(nowMs, await input.now()) };

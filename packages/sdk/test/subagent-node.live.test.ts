@@ -2281,6 +2281,125 @@ describe("subagent-writeback", () => {
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
     });
 
+    async function waitingForDecision(stop: boolean) {
+      const held = deferred(), release = deferred();
+      let wall = Date.now(), turns = 0;
+      const { host } = scriptedNodeHost(temp("wb-ask-"), {
+        parent: [dispatchChild({ background: true, tools: ["ask-user"] })],
+        child: [calls("first", "ask-user", { purpose: "person", why: "Which project?" }),
+          calls("second", "ask-user", { purpose: "information", why: "Which month?" })],
+        woken: [says("heard the second question")],
+      }, who => {
+        if (who === "parent" && ++turns > 1) { held.resolve(); return release.promise; }
+        return undefined;
+      });
+      const read = host.readClock.bind(host);
+      host.readClock = async () => ({ ...await read(), wallTimeMs: wall });
+      const { runtime, session, rootRef, start } = await boot(host);
+      const at = await bound(runtime, session);
+      const { run, control } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "questions", mode: "build" } });
+      try {
+        await held.promise;
+        const helper = runtime.subagents.list()[0]!;
+        const current = () => runtime.effects.pendings.openOf(helper.session.id)[0];
+        await vi.waitFor(() => expect(current()?.kind).toBe("text"));
+        expect(current()?.purpose).toBeUndefined();
+        const first = current()!;
+        const ending = terminal(run);
+        if (stop) control.stop("stopped", { replyOnly: true });
+        release.resolve();
+        expect((await ending).type).toBe(stop ? "cancelled" : "failed");
+        const wait = () => runtime.waits.list()[0];
+        await vi.waitFor(() => expect(wait()?.state).toBe("waiting"));
+        const step = () => runtime.boards.get(helper.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+        expect(step().continuation?.state).toBe("armed");
+        expect(wait()?.observations[0]).toMatchObject({ status: "pending", source: { ref: first.ref.id } });
+        return { host, runtime, at, session, helper, first, current, wait, step, advance(delta: number) { wall += delta; } };
+      } finally { release.resolve(); }
+    }
+
+    it("a waiting decision survives a reopen before the person answers", async () => {
+      const { runtime, wait, host, helper, at, first } = await waitingForDecision(false);
+      const id = wait()!.ref.id;
+      await runtime.shutdown();
+      const reopened = await boot(host);
+      const currentStep = () => reopened.runtime.boards.get(helper.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+      const before = (await reopened.runtime.sessions.inspectRecovery(helper.session)).runs.find(one => one.ref.id === helper.run.id)!;
+      expect(before.canAnswer).toBe(true);
+      expect(currentStep().continuation?.state).toBe("armed");
+      expect(reopened.runtime.waits.get(id)?.state).toBe("waiting");
+      expect(reopened.runtime.waits.get(id)?.observations[0]?.source?.ref).toBe(first.ref.id);
+    }, 30_000);
+
+    it.each([10, 0, -10].flatMap(delta => [false, true].map(stop => ({ delta, stop }))))(
+      "a later question to the parent follows one for the person (clock delta $delta, reply stop $stop)", async ({ delta, stop }) => {
+        const { runtime, host, session, at, helper, first, current, wait, step, advance } = await waitingForDecision(stop);
+        advance(delta);
+        expect(await runtime.answerAndContinue({ session: helper.session, run: helper.run, pending: first.ref,
+          answer: { kind: "text", text: "May" } })).toEqual({ status: "delivered" });
+        await vi.waitFor(() => expect(current()?.purpose).toBe("information"));
+        const second = current()!;
+        expect(second.ref.id).not.toBe(first.ref.id);
+        await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"), { timeout: 4000 });
+        expect(wait()?.observations[0]).toMatchObject({ fact: "node-asks", source: { ref: second.ref.id } });
+        const key = step().continuation!.requestKey, original = wait()!.ref.id;
+        await runtime.shutdown();
+        const reopened = await boot(host);
+        const same = (await reopened.runtime.sessions.open(session.ref))!;
+        const next = await reopened.runtime.startAgentRun({ session: same, collaboration: at.collaboration, rootRef: reopened.rootRef,
+          start: { ...reopened.start, messages: [{ role: "user", text: "resume: subagent" }] }, agent: { idempotencyKey: key, mode: "build" }, history: "session" });
+        expect((await terminal(next.run)).type).toBe("completed");
+        const waits = () => reopened.runtime.waits.list();
+        await vi.waitFor(() => expect(waits()).toHaveLength(2));
+        expect(reopened.runtime.waits.get(original)).toMatchObject({ state: "satisfied", observations: [{ source: { ref: second.ref.id } }] });
+        expect(waits().find(one => one.ref.id !== original)?.state).toBe("waiting");
+      }, 30_000);
+
+    it("a question left for the person stays theirs when another helper wakes the parent", async () => {
+      const held = deferred(), release = deferred(), ask = deferred();
+      let turns = 0, callsToChildren = 0;
+      const { host } = scriptedNodeHost(temp("wb-person-"), {
+        parent: ["A", "B"].map(key => dispatchChild({ instruction: "CHILD: " + key, idempotencyKey: key, tools: ["ask-user"], background: true })),
+        child: [calls("one", "ask-user", { why: "Your decision?", purpose: "person" }),
+          calls("two", "ask-user", { why: "Which report?", purpose: "information" })],
+        woken: [says("heard the question about the report")],
+      }, who => {
+        if (who === "parent" && ++turns === 3) { held.resolve(); return release.promise; }
+        if (who === "child" && ++callsToChildren === 2) return ask.promise;
+        return undefined;
+      });
+      const { runtime, session, rootRef, start } = await boot(host);
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "questions", mode: "build" } });
+      const ending = terminal(run);
+      try {
+        await held.promise;
+        const helpers = runtime.subagents.list();
+        const open = () => helpers.flatMap(child => runtime.effects.pendings.openOf(child.session.id));
+        await vi.waitFor(() => expect(open()).toHaveLength(1));
+        const original = open()[0]!.ref.id;
+        release.resolve();
+        expect((await ending).type).toBe("failed");
+        await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).toBe("waiting"));
+        const previous = runtime.waits.list()[0]!.ref.id;
+        ask.resolve();
+        const step = () => runtime.boards.get(helpers[0]!.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+        await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
+        const second = open().find(item => item.purpose === "information")!;
+        expect(runtime.waits.get(previous)?.observations.some(one => one.status === "satisfied" && one.source?.ref === second.ref.id)).toBe(true);
+        const next = await runtime.startAgentRun({ ...at, rootRef,
+          start: { ...start, messages: [{ role: "user", text: "resume: subagent" }] },
+          agent: { idempotencyKey: step().continuation!.requestKey, mode: "build" }, history: "session" });
+        expect((await terminal(next.run)).type).toBe("completed");
+        await vi.waitFor(() => expect(runtime.waits.list()).toHaveLength(2));
+        const now = runtime.waits.list().find(one => one.ref.id !== previous)!;
+        expect(open().some(q => q.ref.id === original)).toBe(true);
+        expect(now.state).toBe("waiting");
+        expect(now.observations.some(one => one.status === "pending" && one.source?.ref === original)).toBe(true);
+        expect(step().continuation?.state).toBe("armed");
+      } finally { release.resolve(); ask.resolve(); }
+    }, 30_000);
+
     it.each(["parked", "queued"] as const)("RR-07 领取前重启，第二个孩子仍能叫醒同一步骤 %s", async mode => {
       const gates = [deferred(), deferred()], admission = Promise.withResolvers<() => void>();
       let children = 0, assigned = 0;
