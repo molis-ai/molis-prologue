@@ -164,12 +164,12 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
             anchored ??= [...wait.on];
             anchored[index] = { ...condition, stderrCursor };
           } : undefined;
-        const one = await observe(condition, nowMs, wait.session.id, prior, signal, wait.early === true, anchor);
+        const one = await observe(condition, nowMs, wait, prior, signal, anchor);
         if (condition.kind === "node" && condition.asks && condition.asks.since === undefined
           && (wait.by === "agent" || wait.early) && wait.scope.kind === "board-step" && wait.scope.board === condition.board) {
           // A new question can arrive at the same clock reading, or an earlier one. Only the original decision stays with the person.
           const left = leftForPerson(prior);
-          if (prior && left && (one.status === "pending" || one.source?.ref === left)) return prior;
+          if (prior && left && ((one.status === "pending" && !one.source?.ref) || one.source?.ref === left)) return prior;
           if (one.source?.ref) {
             questions ??= priorQuestions(history.values(), wait.session.id, wait.scope);
             const previous = questions.get(condition.node)?.get(one.source.ref);
@@ -253,8 +253,9 @@ function judgeEarly(statuses: readonly ConditionObservation["status"][], observa
 function createObserver(sources: WaitSources) {
   const bounded = (text: string): string => text.length > 400 ? `${text.slice(0, 399)}…` : text;
   /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  return async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined, signal: AbortSignal, early: boolean, anchor?: (stderrCursor: number) => void): Promise<ConditionObservation> => {
+  return async (condition: WaitCondition, nowMs: number, wait: HeldWait, last: ConditionObservation | undefined, signal: AbortSignal, anchor?: (stderrCursor: number) => void): Promise<ConditionObservation> => {
     try {
+      const waiter = wait.session.id, early = wait.early === true;
       // Looked at by its checker on its own schedule, never here: what the last look saw stands.
       if (condition.kind === "external") return last ?? { status: "pending", atMs: nowMs };
       if (condition.kind === "node") {
@@ -279,7 +280,10 @@ function createObserver(sources: WaitSources) {
           return { status: "failed", ...end, ...(node.withdrawn && { fact: "node-called-off" as const }), note: "back with you unfinished" };
         }
         if (condition.asks !== undefined) {
-          const question = sources.question?.(condition.board, condition.node);
+          const background = early && wait.scope.kind === "board-step" && wait.scope.board === condition.board
+            && wait.afterwards !== "end-step" && wait.autoContinue && condition.asks.since === undefined;
+          const question = sources.question?.(condition.board, condition.node, background ? waiter : undefined);
+          if (question?.forPerson) return { status: "pending", atMs: nowMs, source: { ref: question.id } };
           if (question !== undefined && question.askedAtMs >= (condition.asks.since ?? 0)) {
             return { status: "satisfied", atMs: nowMs, fact: "node-asks", factAtMs: question.askedAtMs, note: `asks question ${question.id}`,
               source: { ref: question.id, version: String(question.revision) } };

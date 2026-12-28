@@ -149,7 +149,7 @@ export interface WaitSources {
     /** The subagent's run went well, though its step came back to the one that dispatched it without being reported on. */
     readonly answered?: true } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
-  question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
+  question?(board: string, node: string, dispatcher?: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number; readonly forPerson?: boolean } | undefined;
   /**
    * A question's state. `session`: the session that asked it, when one did. For an effect's approval, the state of its effect's
    * current approval (one answered "later" stays open), and `denied` when it was settled without being given.
@@ -1052,7 +1052,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
               await effect(wait, current => settle({ ...wait, on: seen.on }, end, seen.observations, seen.atMs, current));
             } else if (seen.on !== wait.on || seen.observations.some((one, index) => {
               const previous = wait.observations[index];
-              return one.status !== previous?.status || one.note !== previous.note || one.fact !== previous.fact;
+              return one.status !== previous?.status || one.note !== previous.note || one.fact !== previous.fact
+                || one.source?.ref !== previous.source?.ref || one.source?.version !== previous.source?.version;
             })) {
               await effect(wait, current => keep({ ...wait, on: seen.on, observations: seen.observations }, "observed", current));
             }
