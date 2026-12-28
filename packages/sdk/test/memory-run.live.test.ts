@@ -1200,7 +1200,7 @@ describe("memory-current-projection", () => {
   }
 
   /** Public Runtime, actual App tool, encrypted Node storage and local HTTP protocol replies. */
-  async function fixture(options: { rounds?: number; compact?: boolean; expires?: boolean } = {}) {
+  async function fixture(options: { rounds?: number; compact?: boolean; expires?: boolean; prepares?: boolean } = {}) {
     const home = mkdtempSync(join(tmpdir(), "memory-current-projection-"));
     const requests: Wire[] = [], compacted: string[] = [];
     const inGrant = barrier(), continueGrant = barrier(), ready = barrier();
@@ -1208,7 +1208,7 @@ describe("memory-current-projection", () => {
     let wallTime = Date.now();
     let afterPrepare: () => Promise<void> = async () => undefined;
     let onTool: (turn: number, memory: AgentMemoryControl) => Promise<string> = async () => "App action completed";
-    let whileSummarizing: (summaries: number) => Promise<void> = async () => undefined;
+    let whileSummarizing: () => Promise<void> = async () => undefined, whilePreparing: () => Promise<void> = async () => undefined;
     const server = createServer(async (request, response) => {
       let raw = ""; for await (const chunk of request) raw += chunk;
       requests.push(JSON.parse(raw) as Wire);
@@ -1245,7 +1245,7 @@ describe("memory-current-projection", () => {
     // memory store, so its complete call and receipt must survive compaction.
     const allowedTools = options.compact ? ["edit-memory", "inspect-sample"] : ["edit-memory"];
     const pack: ScenarioPack = { id: "current-memory", needs: { hostCapabilities: [] }, permissions: { tools: allowedTools, network: [], paths: [] },
-      memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
+      memory: { scope: "session", write: options.prepares ? "policy-governed" : "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
     };
     const session = await runtime.sessions.create({ pack,
       tools: [...(options.compact ? [{ run: async ({ args }: Parameters<ToolRunner>[0]) =>
@@ -1255,19 +1255,20 @@ describe("memory-current-projection", () => {
           type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false },
       } }] : []), { run: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); }, registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
         parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] });
-    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: true, write: false } });
+    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: true, write: options.prepares === true } });
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     return { runtime, entries, requests, compacted, inGrant, continueGrant,
       revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },
-      setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; }, setSummarizing(fn: typeof whileSummarizing) { whileSummarizing = fn; },
+      setTool(fn: typeof onTool) { onTool = fn; }, setPrepare(fn: typeof afterPrepare) { afterPrepare = fn; }, setSummarizing(fn: typeof whileSummarizing) { whileSummarizing = fn; }, setPreparing(fn: typeof whilePreparing) { whilePreparing = fn; },
       async start(pinned: readonly MemoryRecord[] = [entries[0]!]) {
         const started = await runtime.startAgentRun({ session,
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Perform the App action and continue answering." }] },
           agent: { idempotencyKey: "current-projection", mode: "build", characterRef: reader.ref, toolNames: allowedTools, budget: { maxTurns: 10 },
-            memory: { recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit", pinned: pinned.map((entry) => entry.ref), scopes: [OWNER], budgetChars: 2000, budgetTokens: 2000 } },
+            memory: { recall: true, ...(options.prepares ? { write: true } : {}), consumer: "test-agent", currentScene: "coding", readMode: "explicit", pinned: pinned.map((entry) => entry.ref), scopes: [OWNER], budgetChars: 2000, budgetTokens: 2000 } },
+          ...(options.prepares ? { beforeCompaction: async () => { await whilePreparing(); return undefined; } } : {}),
           ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async ({ older, retained = [] }) => {
             const text = [...retained, ...older].map((one) => one.text).join("\n"); compacted.push(text);
-            await whileSummarizing(compacted.length);
+            await whileSummarizing();
             return !older.some((one) => one.role === "tool-result") ? text
               : text.includes(TEXT) || text.includes(SUMMARY) ? SUMMARY : "Earlier App observations were summarized without saved conventions.";
           } } : {}),
@@ -1342,34 +1343,39 @@ describe("memory-current-projection", () => {
     } finally { await f.close(); }
   }, 20_000);
 
-  // A summary takes seconds. What it was made from, and what stands beside it, may be taken back or changed meanwhile.
-  it.each(["disable", "edit", "purge"] as const)("a memory met by %s while its summary is written leaves the next request, and so does the summary", async (action) => {
-    const f = await fixture({ compact: true, rounds: 5 });
-    try {
-      const entry = f.entries[0]!; let sent = 0;
-      f.setSummarizing(async () => {
-        if (sent || !f.compacted.at(-1)!.includes(TEXT)) return;
-        sent = f.requests.length;
-        const options = { expectedVersion: 1, operationId: `summarizing-${action}` };
-        if (action === "disable") await f.runtime.memory.disable(entry.ref, "person opted out", options);
-        else if (action === "edit") await f.runtime.memory.update(entry.ref, { text: UPDATED }, options);
-        else await f.runtime.memory.purge(entry.ref, options);
-      });
-      const result = await terminal((await f.start()).run);
-      expect(result.terminal, JSON.stringify(result.terminal)).toMatchObject({ type: "completed" });
-      expect(sent, "the summary was written while the Run went on").toBeGreaterThan(0);
-      const later = JSON.stringify(f.requests.slice(sent));
-      for (const gone of [TEXT, UPDATED, SUMMARY]) expect(later).not.toContain(gone);
-      expect(f.requests).toHaveLength(6);
-      expect(result.events.some((event) => event.type === "memory-recalled" && event.unavailable.includes(entry.ref.id))).toBe(true);
-    } finally { await f.close(); }
-  }, 20_000);
+  // Before a summary the App may prepare for seconds, and the summary takes seconds itself. A memory may be taken back or changed in either.
+  it.each((["preparing", "summarizing"] as const).flatMap(when => (["disable", "edit", "purge"] as const).map(action => [when, action] as const)))(
+    "while a compaction is %s, %s takes a memory out of the next request, and any summary made from it", async (when, action) => {
+      const f = await fixture({ compact: true, rounds: 5, prepares: true });
+      try {
+        const entry = f.entries[0]!; let sent = 0;
+        const change = async () => {
+          sent = f.requests.length;
+          const options = { expectedVersion: 1, operationId: `${when}-${action}` };
+          if (action === "disable") await f.runtime.memory.disable(entry.ref, "person opted out", options);
+          else if (action === "edit") await f.runtime.memory.update(entry.ref, { text: UPDATED }, options);
+          else await f.runtime.memory.purge(entry.ref, options);
+        };
+        // The memory is joined by an observation, so this summary is a shorter one, and is taken.
+        if (when === "summarizing") f.setSummarizing(async () => { if (!sent && f.compacted.at(-1)!.includes(TEXT) && f.compacted.at(-1)!.includes("Independent App observation")) await change(); });
+        else f.setPreparing(async () => { if (!sent && f.requests.length > 1) await change(); });
+        const result = await terminal((await f.start()).run);
+        expect(result.terminal, JSON.stringify(result.terminal)).toMatchObject({ type: "completed" });
+        expect(sent).toBeGreaterThan(0);
+        const at = result.events.findIndex((event) => event.type === "memory-recalled" && event.unavailable.includes(entry.ref.id));
+        expect(result.events.slice(0, at).findLast((event) => event.type.startsWith("compact"))?.type).toBe(when === "summarizing" ? "compacted" : "compaction-started");
+        const later = JSON.stringify(f.requests.slice(sent));
+        for (const gone of [TEXT, UPDATED, SUMMARY]) expect(later).not.toContain(gone);
+        expect(f.requests).toHaveLength(6);
+      } finally { await f.close(); }
+    }, 20_000);
 
-  it("a permission withdrawn while the summary is written still ends the Run, with nothing more sent", async () => {
-    const f = await fixture({ compact: true, rounds: 5 });
+  it.each(["preparing", "summarizing"] as const)("a permission withdrawn while a compaction is %s still ends the Run, with nothing more sent", async (when) => {
+    const f = await fixture({ compact: true, rounds: 5, prepares: true });
     try {
       let sent = 0;
-      f.setSummarizing(async () => { if (!sent && f.compacted.at(-1)!.includes(TEXT)) { sent = f.requests.length; f.revoke(); } });
+      const revoke = async () => { if (!sent && f.requests.length > 1) { sent = f.requests.length; f.revoke(); } };
+      if (when === "summarizing") f.setSummarizing(revoke); else f.setPreparing(revoke);
       const result = await terminal((await f.start()).run);
       expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
       expect(f.requests).toHaveLength(sent);
