@@ -132,6 +132,8 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         return;
       }
       if (await refreshObservations(input, history)) state.compactionEpoch += 1;
+      // 写摘要的这几秒里记忆也会变：改过、停用、删掉的，连同用到它的摘要一起拿掉再发，和两次请求之间一样。
+      if (await refreshMemoryHistory(input, history)) state.compactionEpoch += 1;
       await refreshThinking();
       if (!mayRelease || visibleTokens() <= windowTokens) break;
       const released = await release();

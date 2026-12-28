@@ -351,6 +351,12 @@ export function createCompactOnce(parts: {
         if (settled !== undefined || halted()) return;
         try {
           input.run.emit({ type: "compaction-started", ...(preparation && { preparation }) });
+          // App 准备的那几秒里记忆变了：先从历史里拿掉，这一次不写摘要。没权限了照旧抛出。
+          if (input.guards.beforeCompaction && await refreshMemoryHistory(input, history)) {
+            state.compactionEpoch += 1;
+            settle({ status: "skipped" });
+            return;
+          }
           await assertSources();
         } catch (error) {
           accessDenied = true;
