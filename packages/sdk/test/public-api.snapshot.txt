@@ -3763,7 +3763,6 @@ export type SnapshotPart = {
 } | StretchLabel & {
     readonly kind: "segment";
     readonly boundary?: string;
-    readonly merged?: true;
     readonly title: string;
     readonly text: string;
 } | {
@@ -3781,7 +3780,8 @@ export interface StretchRequest extends Pick<ContextCompactionRequest, "signal" 
     readonly records: readonly ContextCompactionRecord[];
     readonly before: readonly string[];
     readonly maxTokens: number;
-    readonly merged?: true;
+    readonly summarizeWithPrefix?: NonNullable<ContextCompactionRequest["summarizeWithPrefix"]>;
+    readonly begins?: string;
 }
 
 context/core/compaction.d.ts :: utf8ByteLength
@@ -4269,8 +4269,6 @@ export interface SegmentLimits {
     readonly shortest: number;
     readonly longest: number;
     readonly summary: number;
-    readonly merged: number;
-    readonly mergedFrom: number;
     readonly total: number;
     readonly page: number;
     readonly pageTokens: number;
@@ -4281,6 +4279,7 @@ context/core/segments.d.ts :: LedgerRow
 export interface LedgerRow {
     readonly spot: LedgerSpot;
     readonly record?: ContextCompactionRecord;
+    readonly body?: string;
     readonly sources?: readonly string[];
     readonly words?: true;
     readonly ends?: true;
@@ -4343,6 +4342,7 @@ export interface SameModelCompactorInput {
     readonly prompt?: string;
     readonly maxInputChars?: number;
     readonly maxOutputTokens?: number;
+    readonly params?: Omit<NonNullable<StartRunInput["params"]>, "maxOutputTokens">;
     readonly timeoutMs?: number;
     readonly segments?: {
         readonly stretch?: string;

@@ -1,8 +1,10 @@
 /**
- * **按事情分段压缩。** 每一段的摘要只从事件账上那一段原文写，写成以后不再重写；另有一页「现在的情况」每次整页重写，排在各段后面。
+ * **按事情分段压缩。** 每一段的摘要只写那一段，写成以后不再重写；另有一页「现在的情况」每次整页重写，排在各段后面。
  *
- * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，才动最早的几段：
- * 回到原文合写成一份短的，合过的不再合，再超就只留一行标题。摘要从来不从摘要写。
+ * 上一次请求里还有那一段的全文，就接着那次请求写，只截到那一段为止：按缓存价读，后来的事它也看不到。没有了，就从事件账上那一段原文写。
+ *
+ * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，最早的一段就只留一行标题。
+ * 摘要从来不从摘要写。
  *
  * 位置都按账算（`LedgerSpot`）：历史里的行会收走、会换成引用，账上的原文一直在。每一段从哪到哪写在它自己的入口里，所以切点之前
  * 哪里还没有人替，照账就看得出来：新来的、来源收回后空出来的、放不下时丢掉的，都在那一次一起写。
@@ -10,6 +12,7 @@
 
 import { createPrologueError } from "../../kernel/core/index.js";
 import {
+  beginningOf,
   clipWords,
   compareSpots,
   foldTitles,
@@ -91,11 +94,13 @@ export function shrinkEarliest(history: Rows): Rows | undefined {
 const AT_ONCE = 4;
 /** What the person said before a stretch: enough to know what it was about. */
 const BEFORE = { each: 400, all: 8_000 } as const;
+/** How much of the window one stretch may hold where many short matters go together: it is still read in one go, beside what is asked. */
+const READ_AT_ONCE = 0.6;
 /** How much of the room for all summaries those of one compaction are asked to share, marks and labels not counted. */
 const AT_FIRST = 0.6;
 
 interface Piece { readonly rows: readonly LedgerRow[]; readonly after: LedgerSpot | undefined; readonly through: LedgerSpot }
-/** One part as it will stand. `at`: the row of the history it stands in the place of. None: it was written just now, and is not written again in the same breath. */
+/** One part as it will stand. `at`: the row of the history it stands in the place of. None: it was written just now. */
 interface Standing { readonly record: AgentHistoryRecord; readonly after: LedgerSpot | undefined; readonly through: LedgerSpot; readonly at?: AgentHistoryRecord }
 
 /** Which stretch of the ledger a part tells of. Its entry says so. */
@@ -105,6 +110,13 @@ function ownStretch(record: AgentHistoryRecord, runs: readonly string[]): Return
   if (part?.kind !== "titles") return undefined;
   const first = stretchOf(part.titles[0]!.entry, runs), last = stretchOf(part.titles.at(-1)!.entry, runs);
   return first && last && { after: first.after, through: last.through };
+}
+
+/** Asking behind the last request, cut off behind one of its rows. */
+export interface BehindRequest {
+  readonly ask: NonNullable<ContextCompactionRequest["summarizeWithPrefix"]>;
+  /** What an answer was made from: all that stood in it, not only what is written of. Nothing where there was none. */
+  readonly sources: () => readonly string[];
 }
 
 export interface SegmentedInput {
@@ -118,6 +130,8 @@ export interface SegmentedInput {
   readonly writing: SegmentWriting;
   readonly windowTokens: number;
   readonly counter: TokenCounter;
+  /** The last request row by row, as `history` has them, and asking behind so many of its rows. */
+  readonly sent?: { readonly rows: Rows; readonly behind: (through: number) => BehindRequest | undefined };
   /** Whether what a row was given from may still be used. */
   readonly usable: (source: string) => boolean;
   /** Told once what the stretches are written from, before the first is asked for. */
@@ -183,9 +197,8 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
       return piece;
     });
   });
-  // More short matters at once than there is room to tell of: neighbours go together until each summary has the least it needs. One of
-  // them is still read in one go when it is written with others later.
-  const room = windowTokens * limits.total * AT_FIRST, coarsest = limits.mergedFrom - limits.longest;
+  // More short matters at once than there is room to tell of: neighbours go together until each summary has the least it needs.
+  const room = windowTokens * limits.total * AT_FIRST, coarsest = READ_AT_ONCE - limits.longest;
   let { shortest } = limits, pieces = cutBy(shortest);
   while (pieces.length > 1 && pieces.length * limits.leastTokens > room && shortest < coarsest) pieces = cutBy(shortest = Math.min(coarsest, shortest * 1.5));
 
@@ -195,7 +208,34 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
   // What together would be too long is asked to be shorter, each by its share.
   const asked = pieces.reduce((total, piece) => total + lengthOf(piece.rows, limits.summary), 0), fit = Math.min(1, room / Math.max(1, asked));
   const least = Math.min(limits.leastTokens, room / Math.max(1, pieces.length));
-  const writeStretch = async (rows: readonly LedgerRow[], from: LedgerSpot | undefined, through: LedgerSpot, merged: boolean): Promise<AgentHistoryRecord> => {
+  const sameSpot = (one: LedgerSpot | undefined, other: LedgerSpot): boolean => one !== undefined && compareSpots(one, other) === 0;
+  /** Behind how many rows of the last request a stretch ends, where that request held every word of it. */
+  const shownThrough = ({ rows, after: from, through }: Piece): number | undefined => {
+    const sent = input.sent?.rows, last = spots.findLastIndex(spot => spot !== undefined && compareSpots(spot, through) <= 0 && (!from || compareSpots(spot, from) > 0));
+    if (!sent || last < 0) return undefined;
+    const start = from ? spots.findLastIndex(spot => spot !== undefined && compareSpots(spot, from) <= 0) + 1 : 0, said = rows.flatMap(row => row.words && row.body !== undefined ? [row.body] : []);
+    /** One of the person's messages that belong to it. The same words may stand there twice, or begin what comes next. */
+    const isNext = (one: AgentHistoryRecord): boolean => { const at = one.source === "user" ? said.indexOf(one.text) : -1; if (at >= 0) said.splice(at, 1); return at >= 0; };
+    let end = start;
+    while (end <= last) isNext(sent[end++]!);
+    // The results of one step stand together, and what the person added meanwhile right behind them, with no place of its own yet.
+    while (sent[end]?.kind === "tool-result" || (spots[end] === undefined && sent[end] !== undefined && isNext(sent[end]!))) end += 1;
+    if (said.length > 0) return undefined;
+    const shown = sent.slice(0, end), own = shown.slice(start);
+    // Lent to this Run alone, and nothing says from where: a stretch outlasts the right to it.
+    if (shown.some(one => one.source === "context-data" && !one.told && !one.cursor && !one.place && !one.observationIds?.length)) return undefined;
+    // Each is looked for among its own kind: an answer may repeat what the person asked, word for word.
+    const mayHold = ({ record, spot }: LedgerRow): Rows => own.filter((one, index) => record?.role === "tool-result" ? sameSpot(spots[start + index], spot)
+      : record?.role === "assistant" ? one.kind === "assistant-tools" || one.source === "assistant" : one.source !== "user");
+    const holds = (row: LedgerRow): boolean => {
+      const { body, words, sources = [] } = row;
+      return (words || body === undefined || mayHold(row).some(one => one.text.includes(body) || one.text.includes(JSON.stringify(body).slice(1, -1))) ||
+        own.filter(one => one.told && one.observationIds?.some(id => sources.includes(id))).map(one => one.text).join("\n") === body) && sources.every(id => own.some(one => one.observationIds?.includes(id)));
+    };
+    return rows.every(holds) ? end : undefined;
+  };
+  const writeStretch = async (piece: Piece): Promise<AgentHistoryRecord> => {
+    const { rows, after: from, through } = piece;
     const before: string[] = [];
     let room = BEFORE.all;
     for (const row of ledger.toReversed()) {
@@ -204,11 +244,12 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
       if ((room -= said.length) < 0) break;
       before.unshift(said);
     }
-    const maxTokens = merged ? lengthOf(rows, limits.merged) : Math.ceil(Math.max(least, lengthOf(rows, limits.summary) * fit));
-    const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [row.record] : []), before, maxTokens, ...(merged && { merged: true as const }) });
+    const maxTokens = Math.ceil(Math.max(least, lengthOf(rows, limits.summary) * fit)), end = shownThrough(piece), behind = end === undefined ? undefined : input.sent!.behind(end);
+    const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [row.record] : []), before, maxTokens,
+      ...(behind && { summarizeWithPrefix: behind.ask, begins: beginningOf(rows) }) });
     if (typeof text !== "string" || !text.trim()) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summary of a stretch came back empty. Its records stay in place.");
     return partRecord({ kind: "segment", rounds: [rows[0]!.spot.run + 1, rows.at(-1)!.spot.run + 1], entry: stretchName(runs, from, through),
-      ...(merged && { merged: true as const }), ...titleAndText(clampTokens(text, maxTokens * 2, tokensIn)) }, rows.flatMap(row => row.sources ?? []));
+      ...titleAndText(clampTokens(text, maxTokens * 2, tokensIn)) }, [...rows.flatMap(row => row.sources ?? []), ...behind?.sources() ?? []]);
   };
 
   const written: (AgentHistoryRecord | undefined)[] = [];
@@ -216,8 +257,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
   const writer = async (): Promise<void> => {
     // Behind one that failed nothing is used, so nothing more is asked for.
     for (let at = next++; at < failedAt; at = next++) {
-      const { rows, after: from, through } = pieces[at]!;
-      try { written[at] = hasToTell(rows) ? await writeStretch(rows, from, through, false) : undefined; }
+      try { written[at] = hasToTell(pieces[at]!.rows) ? await writeStretch(pieces[at]!) : undefined; }
       catch (error) { if (at < failedAt) { failedAt = at; failure = error; } }
     }
   };
@@ -252,34 +292,13 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
 
   const over = (): boolean => standing.reduce((total, one) => total + tokensIn(one.record.snapshot!.visible), 0) > windowTokens * limits.total ||
     (input.maxSummaryBytes !== undefined && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes);
-  /** A stretch in full that was here before: the only kind that is ever written with others. */
-  const plain = (one: Standing): Extract<SnapshotPart, { kind: "segment" }> | undefined => {
-    const part = one.record.snapshot!.part;
-    return one.at && part.kind === "segment" && !part.merged ? part : undefined;
-  };
   // A mend only puts back what is missing. What that makes too much gives way when more is compacted.
   while (!input.mend && over()) {
-    const first = standing.findIndex(plain), group: Standing[] = [];
-    for (let at = first, size = 0; first >= 0 && at < standing.length; at += 1) {
-      const one = standing[at]!, part = plain(one), before = group.at(-1);
-      if (!part || (before && !follows(plain(before)!, part))) break;
-      size += rowsIn(one.after, one.through).reduce((total, row) => total + tokensOf(row), 0);
-      if (size > windowTokens * limits.mergedFrom) break;
-      group.push(one);
-    }
-    if (group.length > 1) {
-      const from = group[0]!.after, { through } = group.at(-1)!, rows = rowsIn(from, through);
-      input.reading([...reads, ...rows.flatMap(row => row.sources ?? [])]);
-      let record: AgentHistoryRecord;
-      // Not written this time: they stay as they are, a little over, and are tried again when more is compacted.
-      try { record = await writeStretch(rows, from, through, true); } catch (error) { if (input.ask.signal?.aborted) throw error; break; }
-      standing = standing.toSpliced(first, group.length, { record: { ...record, ...(group.at(-1)!.record.place && { place: group.at(-1)!.record.place! }) }, after: from, through, at: group.at(-1)!.at! });
-      continue;
-    }
-    const oldest = standing.findIndex(one => one.record.snapshot!.part.kind === "segment"), shrunk = oldest < 0 || !standing[oldest]!.at ? undefined : shrinkEarliest(standing.map(one => one.record));
+    const oldest = standing.findIndex(one => one.record.snapshot!.part.kind === "segment"), shrunk = oldest < 0 ? undefined : shrinkEarliest(standing.map(one => one.record));
     if (!shrunk) break;
     // The line stands where the part stood, and everything in front of it is told there too.
-    standing = [{ ...standing[0]!, record: shrunk[0]!, through: standing[oldest]!.through, at: standing[oldest]!.at! }, ...standing.slice(oldest + 1)];
+    const { through, at } = standing[oldest]!;
+    standing = [{ record: shrunk[0]!, after: standing[0]!.after, through, ...(at && { at }) }, ...standing.slice(oldest + 1)];
   }
   if (input.maxSummaryBytes !== undefined && over() && [...standing.map(one => one.record), pageRecord].reduce((total, one) => total + utf8ByteLength(one.snapshot!.visible), 0) > input.maxSummaryBytes) {
     throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summaries exceed the configured summary byte allowance. The old prefix remains in force.");

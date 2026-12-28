@@ -13,7 +13,7 @@ export function segmentWriter(options: {
     limits: { ...DEFAULT_SEGMENT_LIMITS, leastTokens: 40, ...options.limits },
     async stretch(request: StretchRequest) {
       stretches.push(request);
-      return await options.stretch?.(request, stretches.length) ?? `${request.merged ? "Merged" : "Stretch"} ${String(stretches.length)}\nIt held ${marks(request)}.`;
+      return await options.stretch?.(request, stretches.length) ?? `Stretch ${String(stretches.length)}\nIt held ${marks(request)}.`;
     },
     async page(request: PageRequest) {
       pages.push(request);

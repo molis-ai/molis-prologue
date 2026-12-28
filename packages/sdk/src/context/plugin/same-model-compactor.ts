@@ -55,6 +55,8 @@ export interface SameModelCompactorInput {
   readonly maxInputChars?: number;
   /** 每次冷摘要的输出上限，须为正的安全整数，传给 `params.maxOutputTokens`。同前缀摘要沿用父请求的参数。 */
   readonly maxOutputTokens?: number;
+  /** 每次冷摘要带的其他模型参数，如关掉思考的 `thinking: "disabled"`。同前缀摘要沿用父请求的参数，不看这里。 */
+  readonly params?: Omit<NonNullable<StartRunInput["params"]>, "maxOutputTokens">;
   /** 这一次摘要调用的超时，原样交给 `StartRunInput.timeoutMs`。不给就用 Runtime 的模型默认。 */
   readonly timeoutMs?: number;
   /**
@@ -89,7 +91,9 @@ const STRETCH_PROMPT = [
   "Leave out private reasoning, the order of the steps, and copies of long output.",
 ].join(" ");
 
-const MERGED_PROMPT = " This stretch covers several matters. Give each its own line or two: what came of it, its cause, and the one or two figures or names most likely to be asked for.";
+/** Asked behind the conversation itself, the writer sees more than the stretch. */
+const onlyFrom = (begins: string): string => `\n\nWrite of one stretch only: it begins with ${begins}, and ends where the conversation above ends. ` +
+  "What stands before it is written down already. It is there to understand the stretch by; do not retell it.";
 
 /** Where things stand. It is written anew each time, so it can be right about now and forget the rest. */
 const PAGE_PROMPT = [
@@ -150,14 +154,14 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
   if (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "maxOutputTokens must be a positive safe integer.");
   }
-  const write = async (style: string, request: ContextCompactionRequest, before: readonly string[] = []): Promise<string> => {
+  const write = async (style: string, request: ContextCompactionRequest, before: readonly string[] = [], behind = style): Promise<string> => {
     const { signal } = request;
     throwIfAborted(signal);
     const target = typeof input.target === "function" ? input.target() : input.target;
     if (request.summarizeWithPrefix) {
       try {
         const summary = await request.summarizeWithPrefix({
-          target, instruction: style, ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+          target, instruction: behind, ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
         });
         throwIfAborted(signal);
         if (summary !== undefined) {
@@ -179,15 +183,17 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
     });
     throwIfAborted(signal);
 
-    return summarizeInOrder(session, target, style, request, { maxInputChars, maxOutputTokens, timeoutMs: input.timeoutMs }, before);
+    return summarizeInOrder(session, target, style, request, { maxInputChars, maxOutputTokens, params: input.params, timeoutMs: input.timeoutMs }, before);
   };
   const whole: ContextCompactor = request => write(input.prompt ?? SAME_MODEL_COMPACTION_PROMPT, request);
   if (input.segments === undefined) return whole;
   const { stretch = STRETCH_PROMPT, page = PAGE_PROMPT } = input.segments;
   const segments: SegmentWriting = {
     limits: Object.freeze({ ...DEFAULT_SEGMENT_LIMITS, ...input.segments.limits }),
-    stretch: ({ records, before, maxTokens, merged, ...request }: StretchRequest) =>
-      write(`${stretch}${merged ? MERGED_PROMPT : ""}${within(maxTokens)}`, { ...request, older: records }, before),
+    stretch: ({ records, before, maxTokens, begins, ...request }: StretchRequest) => {
+      const style = `${stretch}${within(maxTokens)}`;
+      return write(style, { ...request, older: records }, before, begins === undefined ? style : style + onlyFrom(begins));
+    },
     page: ({ maxTokens, ...request }) => write(`${page}${within(maxTokens)}`, request),
   };
   return Object.assign(whole, { segments });
@@ -296,9 +302,10 @@ async function summarizeInOrder(
   target: ModelTarget,
   style: string,
   request: ContextCompactionRequest,
-  { maxInputChars, maxOutputTokens, timeoutMs }: {
+  { maxInputChars, maxOutputTokens, params, timeoutMs }: {
     maxInputChars: number;
     maxOutputTokens: number | undefined;
+    params: SameModelCompactorInput["params"];
     timeoutMs: number | undefined;
   },
   before: readonly string[],
@@ -330,7 +337,7 @@ async function summarizeInOrder(
         protocol: target.protocol, endpoint: target.endpoint, model: target.model,
         ...(target.credentialRef === undefined ? {} : { credentialRef: target.credentialRef }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
-        ...(maxOutputTokens === undefined ? {} : { params: { maxOutputTokens } }),
+        ...((params || maxOutputTokens !== undefined) && { params: { ...params, ...(maxOutputTokens !== undefined && { maxOutputTokens }) } }),
         messages: [{ role: "system", text: system }, { role: "user", text: part.body }],
       });
       return collectSummary(run, request.signal, request.reportUsage, "external", request.maxSummaryBytes);

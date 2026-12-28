@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import type { ExactRef } from "../src/index.js";
+import { createSameModelCompactor, type ExactRef } from "../src/index.js";
 import { projectEntries } from "../src/session/core/index.js";
 import { pendingTools } from "./support/history-rows.js";
 import { bench, PROTOCOLS, type Reply } from "./support/scripted-provider.js";
@@ -16,13 +16,17 @@ const SEEDS = Number(process.env.SEEDS ?? 12), FROM = Number(process.env.FROM ??
  * itself, in the one part whose stretch it is in, or by the note that content was let go.
  */
 it.each(PROTOCOLS)("随机的几轮（%s）：每一步都有人提，请求都合规", async (protocol) => {
+  let behind = 0;
   for (let seed = FROM; seed < FROM + SEEDS; seed += 1) {
-    const rand = rng(seed), pick = (n: number) => Math.floor(rand() * n), chance = (p: number) => rand() < p, thinks = chance(0.7), tight = chance(0.4);
+    const rand = rng(seed), pick = (n: number) => Math.floor(rand() * n), chance = (p: number) => rand() < p, thinks = chance(0.7), tight = chance(0.4), asked = chance(0.5);
     await bench(protocol, async (one) => {
       const refs = new Map<string, ExactRef<"resource">>(), writes: string[] = [], said: string[] = [];
       const writer = segmentWriter({ limits: tight ? { shortest: 0.03, longest: 0.3, total: 0.05 + rand() * 0.1 }
-        : { shortest: chance(0.5) ? 0.0001 : 0.002, longest: chance(0.5) ? 0.003 : 0.2, total: chance(0.6) ? 0.0002 + rand() * 0.0004 : 0.1, mergedFrom: 0.01 },
+        : { shortest: chance(0.5) ? 0.0001 : 0.002, longest: chance(0.5) ? 0.003 : 0.2, total: chance(0.6) ? 0.0002 + rand() * 0.0004 : 0.1 },
         stretch: () => { if (chance(tight ? 0.3 : 0.12)) throw new Error("no answer"); return chance(0.02) ? " " : undefined; }, page: () => { if (chance(tight ? 0.4 : 0.05)) throw new Error("no answer"); return undefined; } });
+      const isSummary = (text: string) => /<(?:snapshot-task|records|said-before|already-kept)-[0-9a-f]/u.test(text) && text.includes("Return plain text only");
+      // Half of them by a model that is asked, behind the last request where that still holds the stretch.
+      const compactor = asked ? createSameModelCompactor({ sessions: () => one.runtime.sessions, target: () => ({ protocol, model: "m", ...one.at }), segments: { limits: writer.compactor.segments!.limits } }) : writer.compactor;
       const window = tight ? 14_000 + pick(6_000) : WIDE, context = { windowTokens: window, compactAboveTokens: Math.floor(window * 0.8), ...(!tight && { keepTailRatio: 0.001 }) }, toolNames = ["read", "write", "read-resource"];
       const revoke = async () => { const [id, ref] = [...refs][pick(refs.size)] ?? []; if (!ref) return; refs.delete(id!); await one.runtime.resources.revoke(ref); };
       let saved = false;
@@ -32,7 +36,7 @@ it.each(PROTOCOLS)("随机的几轮（%s）：每一步都有人提，请求都�
         const total = steps.reduce((sum, step) => sum + step.calls!.length, 0), compactAt = chance(0.6) ? 1 + pick(total) : 0, revokeAt = chance(0.35) ? 1 + pick(total) : 0, from = one.bodies.length;
         said.push(`TASK-${seed}-${round}`);
         let results = 0;
-        await one.run(said.at(-1)!, steps, { params: !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" }, compactor: writer.compactor, context, agent: { toolNames } }, (event, control) => {
+        await one.run(said.at(-1)!, steps, { params: !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" }, compactor, context, agent: { toolNames } }, (event, control) => {
           if (event.type !== "tool-result") return;
           if (event.resourceRef) refs.set(event.resourceRef.id, event.resourceRef);
           if (++results === revokeAt) { control.pause(); void revoke().then(() => { control.resume(); }); }
@@ -42,11 +46,12 @@ it.each(PROTOCOLS)("随机的几轮（%s）：每一步都有人提，请求都�
         for (const body of one.bodies.slice(from)) {
           const text = JSON.stringify(body);
           expect(pendingTools(text), where).toBe(false);
+          if (isSummary(text)) { if (text.includes("snapshot-task-")) behind += text.includes("Write of one stretch only") ? 1 : 0; continue; }
           for (const words of said) expect(text.includes(words), `${where}: ${words}`).toBe(true);
         }
         const texts = one.bodies.at(-1)!.messages.map(({ content }) => typeof content === "string" ? content : JSON.stringify(content)), last = JSON.stringify(one.bodies.at(-1)!.messages);
         for (const path of writes) expect(last.includes(path), `${where}: ${path} was written`).toBe(true);
-        const pages = texts.flatMap((text, at) => text.includes("[where things stand.") ? [at] : []), part = texts.findLastIndex((text) => text.includes("open under entry") || text.includes("open under their entry"));
+        const pages = texts.flatMap((text, at) => text.includes("[where things stand.") ? [at] : []), part = texts.findLastIndex((text) => text.includes("open under entry") || text.includes("by title only"));
         expect(pages.length, where).toBeLessThan(2);
         if (pages.length > 0) expect(pages[0]!, where).toBeGreaterThan(part);
         const runs = (await one.session.terminalRuns()).map((run) => run.id);
@@ -61,12 +66,14 @@ it.each(PROTOCOLS)("随机的几轮（%s）：每一步都有人提，请求都�
           }
         }
         // What was saved is what the next round opened from.
-        if (saved) expect(JSON.stringify(one.bodies[from]), where).toContain("[where things stand.");
-        saved = chance(0.25) && await one.runtime.compactSession({ session: one.session, rootRef: (await one.runtime.workspace.authorize({ path: `${one.dir}/project` })).ref, compactor: writer.compactor, context, agent: { toolNames, idempotencyKey: `idle-${round}` }, start: { protocol, model: "m", ...one.at } } as Parameters<typeof one.runtime.compactSession>[0]).then(({ status }) => status === "compacted", () => false);
+        if (saved) expect(one.bodies.slice(from).map((body) => JSON.stringify(body)).find((text) => !isSummary(text)), where).toContain("[where things stand.");
+        saved = chance(0.25) && await one.runtime.compactSession({ session: one.session, rootRef: (await one.runtime.workspace.authorize({ path: `${one.dir}/project` })).ref, compactor, context, agent: { toolNames, idempotencyKey: `idle-${round}` }, start: { protocol, model: "m", ...one.at } } as Parameters<typeof one.runtime.compactSession>[0]).then(({ status }) => status === "compacted", () => false);
         if (chance(0.3)) { saved = false; await revoke(); }
         if (chance(0.2)) { refs.clear(); await one.restart(); }
       }
       expect(one.refused).toEqual([]);
-    }, { lines: 9_000, binds: protocol === "anthropic-compatible" && thinks, replays: protocol === "openai-compatible" && thinks });
+    }, { lines: 9_000, binds: protocol === "anthropic-compatible" && thinks, replays: protocol === "openai-compatible" && thinks,
+      answers: (body) => !body.includes("Return plain text only") ? undefined : chance(tight ? 0.2 : 0.08) ? { status: 400 } : { text: body.includes("The first line is a title") ? "Title\nWhat it held." : "PAGE" } });
   }
+  expect(behind).toBeGreaterThan(0);
 });

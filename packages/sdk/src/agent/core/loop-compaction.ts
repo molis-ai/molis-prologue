@@ -31,9 +31,9 @@ import {
   toCompactionRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
-import { prefixSummary } from "./model-dialogue.js";
+import { prefixSummaries } from "./model-dialogue.js";
 import { releaseHistory } from "./release-history.js";
-import { behindStretches, compactInSegments, isTorn, withBesides, withLentKept } from "./segmented-compaction.js";
+import { behindStretches, compactInSegments, isTorn, withBesides, withLentKept, type BehindRequest } from "./segmented-compaction.js";
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { hasThinking, type RunThinking } from "./thinking.js";
 import { observationLoss, refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
@@ -395,7 +395,9 @@ export function createCompactOnce(parts: {
           current();
           return current;
         };
-        const request = quotable === undefined ? undefined : prefixSummary(input, state, prepared.asSent ?? prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertQuoted);
+        const asSent = prepared.asSent ?? prepared.projected;
+        const behind = quotable === undefined ? () => undefined : prefixSummaries(input, state, asSent, prefix(), windowTokens, passSignal, usage.report, assertQuoted);
+        const request = behind();
         let outstanding: Promise<string | undefined> | undefined;
         const summarizeWithPrefix: typeof request = request && (args => {
           if (passSignal.aborted || outstanding) return Promise.resolve(undefined);
@@ -404,6 +406,13 @@ export function createCompactOnce(parts: {
           void outstanding.catch(() => undefined);
           return outstanding;
         });
+        /** A stretch is asked for behind the part of that request that ends with it, and is made from all that stands there. */
+        const behindStretch = (through: number): BehindRequest | undefined => {
+          const part = behind(through);
+          let answered = false;
+          return part && { sources: () => answered ? [...asSent.slice(0, through).flatMap(record => record.observationIds ?? []), ...quotable ?? []] : [],
+            ask: args => part(args).then(summary => { answered ||= summary !== undefined; return summary; }, (error: unknown) => { if (quoteLost) return undefined; throw error; }) };
+        };
         const ask = { assertSources, reportUsage: usage.report, signal: passSignal,
           fitsWindow: (system: string, user: string) => counter.count(`${system}\n${user}`).tokens <= windowTokens };
         const whole = {
@@ -418,6 +427,7 @@ export function createCompactOnce(parts: {
           if (!segments) return { raw: await compactor(whole) };
           const { wallTimeMs } = await input.run.now();
           return await compactInSegments({ history: prepared.projected, cut, mend, recorded: recorded!, writing: segments, windowTokens, counter, ask, ...summaryLimit,
+            sent: { rows: input.guards.microCompaction ? microCompactObservations(asSent, input.guards.microCompaction) : asSent, behind: behindStretch },
             usable: id => input.work.canUseObservation?.(id, wallTimeMs) !== false, reading: sources => { read = sources; },
             page: (maxTokens, besides) => segments.page({ ...besides.length > 0 ? withBesides(whole, besides) : whole, maxTokens }), pageSources: sourcesShown });
         } finally {

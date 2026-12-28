@@ -93,7 +93,7 @@ export interface Bench {
     during?: (event: ModelEvent, control: AgentControl) => void) => Promise<ModelEvent[]>;
 }
 
-export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, dispatch, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly dispatch?: Pick<NonNullable<Parameters<typeof createNodeHost>[0]>, "beforeModelDispatch">; readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
+export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, dispatch, answers, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { /** Answers this request, instead of the next line of the script. */ readonly answers?: (body: string) => Reply | undefined; readonly dispatch?: Pick<NonNullable<Parameters<typeof createNodeHost>[0]>, "beforeModelDispatch">; readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "same-writing-")), project = join(dir, "project");
   mkdirSync(project);
   for (const name of ["a", "b", "c", "d"]) writeFileSync(join(project, `${name}.txt`), `${name.toUpperCase()} line\n`.repeat(lines));
@@ -111,7 +111,7 @@ export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<v
       response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: binds ? "messages.1.content.0: The block is bound to a different conversation" : "The reasoning_content of a call must be passed back" } }));
       return;
     }
-    const reply = script.shift() ?? { text: "All done." };
+    const reply = answers?.(body) ?? script.shift() ?? { text: "All done." };
     response.writeHead(reply.status ?? 200, { "content-type": reply.status ? "application/json" : "text/event-stream" });
     response.end(reply.status ? JSON.stringify({ error: { message: "try later" } }) : frames(request.url?.startsWith("/anthropic") ? "anthropic-compatible" : speaking, reply, binds ? sign(asked) : undefined));
   });

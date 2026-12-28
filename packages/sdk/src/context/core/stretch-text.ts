@@ -14,12 +14,12 @@ export const withoutTitle = ({ title: _title, sources: _sources, ...line }: Stre
 
 const roundsOf = ([first, last]: StretchLabel["rounds"]): string => first === last ? `round ${String(first)}` : `rounds ${String(first)}-${String(last)}`;
 
-export function wrapSegment(part: StretchLabel & { readonly merged?: true; readonly title: string; readonly text: string }): string {
-  return `[earlier in this conversation, ${roundsOf(part.rounds)}${part.merged ? ", in brief" : ""}: what was so then. Its records open under entry ${JSON.stringify(part.entry)}.]\n${part.text.startsWith(part.title) ? "" : `${part.title}\n`}${part.text}`;
+export function wrapSegment(part: StretchLabel & { readonly title: string; readonly text: string }): string {
+  return `[earlier in this conversation, ${roundsOf(part.rounds)}: what was so then. Its records open under entry ${JSON.stringify(part.entry)}.]\n${part.text.startsWith(part.title) ? "" : `${part.title}\n`}${part.text}`;
 }
 
 export function wrapTitles(titles: readonly StretchTitle[]): string {
-  return ["[the beginning of this conversation, by title only. The records of each part open under its entry.]", ...titles.map(one =>
+  return ["[the beginning of this conversation, by title only: what was found there is not in view. Where a tool reads earlier records, open the entry with it before you answer anything about these rounds or say that you do not know.]", ...titles.map(one =>
     `${roundsOf(one.rounds)}: ${one.of !== undefined ? `${String(one.of)} parts` : one.title ?? "(the title was taken out with something it was made from)"} (entry ${JSON.stringify(one.entry)})`)].join("\n");
 }
 

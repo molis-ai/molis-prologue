@@ -96,6 +96,7 @@ export {
   compareSpots,
   foldTitles,
   follows,
+  beginningOf,
   hasToTell,
   ledgerRows,
   splitStretch,

@@ -21,6 +21,11 @@ export interface LedgerRow {
   readonly spot: LedgerSpot;
   /** None where there is nothing to tell: a Run simply ended there, or an input that was never read. */
   readonly record?: ContextCompactionRecord;
+  /**
+   * Word for word what was said or given back here. A stretch is only written behind a request that still holds this of each of its rows:
+   * what the writer does not see is lost for good. Absent where the conversation says it in other words, or has its own way to say it again.
+   */
+  readonly body?: string;
   /** What it was given from. Once one of them may no longer be used, neither may its text. */
   readonly sources?: readonly string[];
   /** The person's own words. They stand in the conversation whatever becomes of the rest. */
@@ -50,6 +55,14 @@ export function clipWords(text: string, most = WORDS_GIVEN): string {
 /** Whether there is anything to write of: what the person said stands in the conversation anyway. */
 export const hasToTell = (rows: readonly LedgerRow[]): boolean => rows.some(row => row.record !== undefined && !row.words);
 
+/** Where a stretch begins, for a reader who has the whole conversation before him up to where it ends. */
+export function beginningOf(rows: readonly LedgerRow[]): string {
+  const first = rows.find(row => row.record), said = rows.filter(row => row.words && row.record).length;
+  if (!first?.record) return "the user's last message";
+  const start = JSON.stringify(Array.from(first.record.text).slice(0, 160).join(""));
+  return first.words ? `the user's message that starts ${start}, ${said > 1 ? `the first of the last ${String(said)}` : "the last"} of the user's messages` : `the step right behind what was written of before, which starts ${start}`;
+}
+
 /** What a stretch says of a memory: it is Memory's to give, now as then, and a summary may not outlast the right to read it. */
 const MEMORY_GIVEN = "[A memory was given here. It is not repeated: Memory gives it again where it is needed.]";
 const METHOD_GIVEN = "[A Skill's method was read here. It is not repeated: read it again where it is needed.]";
@@ -69,9 +82,9 @@ export function ledgerRows(turns: readonly HistoryTurn[], running: boolean, text
       };
       switch (entry.kind) {
         case "user": {
-          const said: Omit<LedgerRow, "spot"> = entry.source === undefined ? { record: { role: "user", source: "user", text: clipWords(entry.text) }, words: true }
+          const said: Omit<LedgerRow, "spot"> = entry.source === undefined ? { record: { role: "user", source: "user", text: clipWords(entry.text) }, body: entry.text, words: true }
             // A letter does not stay: what is written here is all there will be of it.
-            : { record: { role: "user", source: "context-data", text: wrapInputNote(entry.source, entry.source === "peer" && !entry.steerId && !entry.carried ? entry.text : clipWords(entry.text)) } };
+            : { record: { role: "user", source: "context-data", text: wrapInputNote(entry.source, entry.source === "peer" && !entry.steerId && !entry.carried ? entry.text : clipWords(entry.text)) }, body: entry.text };
           // What a Run never read stands behind it: a letter whole, of anything else only that it came.
           if (entry.unread) { arriving.set(entry.steerId ?? `letter:${String(at)}`, entry.steerId === undefined ? said : {}); push({}); }
           else if (entry.steerId !== undefined && entry.carried === undefined) { arriving.set(entry.steerId, said); push({}); }
@@ -86,7 +99,7 @@ export function ledgerRows(turns: readonly HistoryTurn[], running: boolean, text
           for (const item of entry.items) {
             const text = item.kind === "memory" ? MEMORY_GIVEN : item.kind === "text" ? textOf?.(item) : item.text;
             // Taken back since, a text leaves no trace.
-            push(text ? { record: { role: "user", source: item.kind === "runtime" ? "runtime" : "context-data", text }, ...(item.kind === "text" && { sources: [item.resource] }) } : {});
+            push(text ? { record: { role: "user", source: item.kind === "runtime" ? "runtime" : "context-data", text }, ...(item.kind !== "memory" && { body: text }), ...(item.kind === "text" && { sources: [item.resource] }) } : {});
           }
           break;
         case "recovery":
@@ -95,7 +108,7 @@ export function ledgerRows(turns: readonly HistoryTurn[], running: boolean, text
           push({ record: { role: "user", source: "runtime", text: entry.text } });
           break;
         case "assistant":
-          push({ record: { role: "assistant", source: "assistant", text: entry.text } });
+          push({ record: { role: "assistant", source: "assistant", text: entry.text }, body: entry.text });
           break;
         case "tool-call":
           open.set(key, { count: (open.get(key)?.count ?? 0) + 1, input: entry.input });
@@ -109,7 +122,7 @@ export function ledgerRows(turns: readonly HistoryTurn[], running: boolean, text
           const unknown = entry.unknownOutcome || entry.outcome === undefined || (failed && !entry.rereadable && outcomeUnknown(entry.errorCode));
           const ended = unknown ? "nobody knows whether this was done" : failed ? "failed" : undefined;
           push({ record: { role: "tool-result", source: "tool-result", ...(origin !== undefined && { origin }), text: ended ? `[${ended}${entry.errorCode ? `: ${entry.errorCode}` : ""}]\n${text}` : text },
-            ...(sources.length > 0 && { sources }), ...(!failed && entry.name === "board-report" && BOARD_ENDS.has(call?.input.state) && { done: true as const }) });
+            ...(text === entry.text && { body: text }), ...(sources.length > 0 && { sources }), ...(!failed && entry.name === "board-report" && BOARD_ENDS.has(call?.input.state) && { done: true as const }) });
           break;
         }
         // What the runtime said to move the model on has done its job.
@@ -127,7 +140,8 @@ export function ledgerRows(turns: readonly HistoryTurn[], running: boolean, text
 
 /**
  * Where the stretches of `rows` end. Each is at least `shortest` where there is another to go with, and holds whole steps only.
- * One step longer than `longest` stays whole. What the person said is never a stretch by itself: it goes with what came of it.
+ * One step longer than `longest` stays whole. What the person said is never a stretch by itself: it goes with what came of it. The short
+ * rest of a round that was cut goes with what stands before it in that round, not with the next matter.
  */
 export function splitStretch(rows: readonly LedgerRow[], tokensOf: (row: LedgerRow) => number, limits: { readonly shortest: number; readonly longest: number }): (readonly LedgerRow[])[] {
   type Piece = { rows: LedgerRow[]; tokens: number; done?: boolean };
@@ -146,8 +160,9 @@ export function splitStretch(rows: readonly LedgerRow[], tokensOf: (row: LedgerR
     }
     if (step.rows.length > 0) steps.push(step);
     let held: Piece[] = [];
+    const before = matters.length;
     for (const next of steps) {
-      if (held.length > 0 && next.rows.some(row => row.record) && sum(held).tokens + next.tokens > limits.longest) {
+      if (held.length > 0 && sum(held).tokens + next.tokens > limits.longest) {
         // Where the task board says a step was done comes first, as long as what stands before it is a stretch of its own.
         const board = held.findLastIndex((one, at) => one.done && sum(held.slice(0, at + 1)).tokens >= limits.shortest);
         const cut = board < 0 ? held.length : board + 1;
@@ -156,7 +171,7 @@ export function splitStretch(rows: readonly LedgerRow[], tokensOf: (row: LedgerR
       }
       held.push(next);
     }
-    if (held.length > 0) matters.push(sum(held));
+    if (held.length > 0) matters.push(matters.length > before && sum(held).tokens < limits.shortest ? sum([matters.pop()!, ...held]) : sum(held));
     start = end;
   }
   const out: Piece[] = [];

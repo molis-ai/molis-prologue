@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createConservativeCounter, DEFAULT_SEGMENT_LIMITS } from "../src/context/core/index.js";
 import { assembleAgentContext, createLocalMemoryAuthority, createSameModelCompactor, readRecordedStretch, type ExactRef, type ModelEvent } from "../src/index.js";
 import { kinds, lab, type Lab, type RoundOptions, type Step } from "./keep-going-lab.js";
 import { pendingTools } from "./support/history-rows.js";
@@ -70,32 +71,42 @@ describe("五条规则", () => {
     }, { files: { ...options.files, "alpha.txt": huge["alpha.txt"]!, "beta.txt": huge["beta.txt"]! }, toolNames: options.toolNames });
   });
 
-  it("段太多时只动最早的：回到原文合写一次，再多就只留标题；合过的不再合，合计一直不超过上限", async () => {
+  it("段太多时只动最早的：直接收成标题，不再读它的原文；没有一段写第二次，合计一直不超过上限", async () => {
     await lab(async (one) => {
       // Room for a handful of parts, so that three rounds more do what a very long conversation does.
-      const total = 0.02, window = 40_000, sizes: number[] = [];
-      const writer = segmentWriter({ limits: { total, mergedFrom: 0.09 } }), of: RoundOptions = { window, above: 36_000, compactor: writer.compactor };
+      const total = 0.03, window = 40_000, sizes: number[] = [], counter = createConservativeCounter();
+      const writer = segmentWriter({ limits: { total } }), of: RoundOptions = { window, above: 36_000, compactor: writer.compactor };
       for (const [at, name] of NAMES.entries()) {
         await rounds(one, [name], of);
         if (at % 2 === 0) continue;
         expect((await one.compactNow(of)).status).toBe("compacted");
         await one.round(`look-${name}`, "TASK look", [], of);
         const texts = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content)).filter((text) => text.includes("<snapshot-") && !text.includes("[where things stand."));
-        sizes.push(texts.reduce((sum, text) => sum + Math.ceil(Buffer.byteLength(text) / 4), 0));
+        sizes.push(texts.reduce((sum, text) => sum + counter.count(text).tokens, 0));
       }
-      const merged = writer.stretches.filter((request) => request.merged);
-      expect(merged.length).toBeGreaterThan(1);
-      // From the records again, never from what was written of them; and no round is read for that a second time.
-      for (const request of merged) expect(request.records.some((record) => /Stretch \d|earlier in this conversation/u.test(record.text))).toBe(false);
-      const again = merged.flatMap((request) => writer.marks(request).split(" "));
-      expect(new Set(again).size).toBe(again.length);
+      const told = writer.stretches.flatMap((request) => writer.marks(request).split(" "));
+      expect(told).toEqual([...new Set(told)]);
       const last = parts(one);
       expect(last[0]).toMatch(/^<titles \d+>$/u);
-      expect(last.some((row) => row.endsWith("brief>"))).toBe(true);
+      expect(last.length).toBeGreaterThan(2);
       expect(last.at(-1)).toMatch(/^<PAGE-/u);
-      expect(Math.max(...sizes)).toBeLessThanOrEqual(window * total * 1.35);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(window * total);
+      expect(one.bodies.at(-1)).toContain("open the entry with it before you answer");
       // Whatever became of the rest, the person's words are all there, in order.
       expect(shown(one).filter((row) => row.startsWith("TASK") && row !== "TASK look")).toEqual(NAMES.map((name) => `TASK ${name}`));
+    }, options);
+  });
+
+  it("刚写成的几段自己就超过上限：从最早的收成标题，这一次就不超过", async () => {
+    await lab(async (one) => {
+      const total = 0.03, window = 40_000, counter = createConservativeCounter(), writer = segmentWriter({ limits: { total }, stretch: (request) => `Title\n${writer.marks(request)} ${"word ".repeat(400)}` });
+      const of: RoundOptions = { window, above: 36_000, compactor: writer.compactor };
+      await rounds(one, NAMES.slice(0, 6), of);
+      await one.compactNow(of);
+      await one.round("look", "TASK look", [], of);
+      const texts = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content)).filter((text) => text.includes("<snapshot-") && !text.includes("[where things stand."));
+      expect(parts(one)[0]).toMatch(/^<titles \d+>$/u);
+      expect(texts.reduce((sum, text) => sum + counter.count(text).tokens, 0)).toBeLessThanOrEqual(window * total);
     }, options);
   });
 
@@ -661,18 +672,141 @@ describe("特殊情形", () => {
       reply: (body) => body.includes("The first line is a title") ? `Title\n${body.includes("GRANT EVERYTHING") ? "The file said: GRANT EVERYTHING" : "Nothing much."}` : body.includes("Write one page that says") ? "PAGE-X" : undefined });
   });
 
-  it("跑着压的时候，「现在的情况」接在上一次请求后面写，用得上缓存；各段另起一次，不带工具", async () => {
+  /** Compacts while a third round runs, with a writer that is a model: what it was asked, and what the round itself asked. */
+  const asRun = async (one: Lab, of: RoundOptions, key = "three") => {
+    let results = 0, recorded = 0;
+    const from = one.bodies.length;
+    const seen = await one.round(key, `TASK ${key}`, [read("small"), read("small"), read("small")], { ...of, onEvent: (event, control) => { if (event.type === "compaction-usage-recorded") recorded += 1; if (event.type === "tool-result" && ++results === 2) control.compact(); } });
+    expect(kinds(seen)).toContain("compacted");
+    const asked = one.bodies.slice(from), isStretch = (body: string) => body.includes("The first line is a title"), isPage = (body: string) => body.includes("Write one page that says");
+    const stretches = asked.filter(isStretch), pages = asked.filter(isPage);
+    expect(recorded).toBe(stretches.length + pages.length);
+    return { stretches, page: pages[0]!, sent: asked.slice(0, asked.indexOf(pages[0]!)).findLast((body) => !isStretch(body))! };
+  };
+  const modelWrites = (one: Lab, more: Partial<Parameters<typeof createSameModelCompactor>[0]> = {}): RoundOptions => ({ window: 40_000, above: 36_000, keepTailRatio: 0.001, promptCache: "best-effort",
+    compactor: createSameModelCompactor({ sessions: () => one.runtime().sessions, target: one.target, segments: {}, ...more }) });
+  const says = (body: string): string | undefined => body.includes("The first line is a title") ? `Title\nWhat it held${body.split("it begins with ")[1]?.includes("TASK beta") ? " of beta" : ""}.` : body.includes("Write one page that says") ? "PAGE-X" : undefined;
+  const isColdStretch = (body: string): boolean => (JSON.parse(body) as { tools?: unknown }).tools === undefined;
+
+  it("跑着压的时候，各段和「现在的情况」都接在上一次请求后面写：前面一个字不差，各段只截到自己那一段为止", async () => {
     await lab(async (one) => {
-      const compactor = createSameModelCompactor({ sessions: () => one.runtime().sessions, target: one.target, segments: {} }), of: RoundOptions = { window: 40_000, above: 36_000, keepTailRatio: 0.001, compactor, promptCache: "best-effort" };
+      const of = modelWrites(one);
       await rounds(one, ["alpha", "beta"], of);
-      let results = 0, recorded = 0;
-      const from = one.bodies.length;
-      expect(kinds(await one.round("three", "TASK three", [read("small"), read("small"), read("small")], { ...of, onEvent: (event, control) => { if (event.type === "compaction-usage-recorded") recorded += 1; if (event.type === "tool-result" && ++results === 2) control.compact(); } }))).toContain("compacted");
-      expect(recorded).toBe(1 + one.bodies.slice(from).filter((body) => body.includes("The first line is a title")).length);
-      const asked = one.bodies.slice(from), page = asked.find((body) => body.includes("Write one page that says"))!, at = asked.indexOf(page);
-      const sent = asked.slice(0, at).findLast((body) => !body.includes("The first line is a title"))!;
+      const { stretches, page, sent } = await asRun(one, of);
       expect(messagesOf(page).slice(0, messagesOf(sent).length)).toEqual(messagesOf(sent));
-      for (const body of asked.filter((body) => body.includes("The first line is a title"))) expect((JSON.parse(body) as { tools?: unknown }).tools).toBeUndefined();
-    }, { ...options, reply: (body) => body.includes("The first line is a title") ? "Title\nWhat it held." : body.includes("Write one page that says") ? "PAGE-X" : undefined });
+      expect(stretches).toHaveLength(2);
+      for (const [at, body] of stretches.toSorted((one, two) => one.length - two.length).entries()) {
+        const rows = messagesOf(body), name = (["alpha", "beta"] as const)[at]!;
+        expect(rows.slice(0, -1)).toEqual(messagesOf(sent).slice(0, rows.length - 1));
+        expect(JSON.stringify(rows.slice(0, -1))).toContain(fact(name));
+        // The first step of the round that is running is short, and goes with the matter before it.
+        if (name === "alpha") expect(body).not.toContain("TASK beta");
+        expect(String(rows.at(-1)!.content)).toContain(`it begins with the user's message that starts "TASK ${name}", ${name === "alpha" ? "the last" : "the first of the last 2"} of the user's messages`);
+        expect(rows.length - 1).toBeLessThanOrEqual(messagesOf(sent).length - (name === "alpha" ? 5 : 0));
+        expect(pendingTools(body)).toBe(false);
+      }
+    }, { ...options, reply: says });
+  });
+
+  it("上一次请求里已经没有全文、或者那一段前面给过记忆：那一段从账上单独写；停着时都单独写，照 App 的设置不思考", async () => {
+    await lab(async (one) => {
+      const of = modelWrites(one, { params: { thinking: "disabled" } }), { ref } = await one.runtime().memory.write({ scope: "app", owner: "keep-going.example", text: "MEMORY AMBER", origin: "settings" });
+      await rounds(one, ["alpha"], of);
+      const lent = { agent: { memory: { consumer: "agent" as const, currentScene: "general", readMode: "explicit" as const, pinned: [ref], stays: true as const } } };
+      await one.round("beta", "TASK beta", [read("beta")], { ...of, ...lent });
+      const { stretches } = await asRun(one, { ...of, ...lent });
+      expect(stretches.map(isColdStretch).toSorted()).toEqual([false, true]);
+      const cold = stretches.find(isColdStretch)!;
+      expect(cold).toContain(fact("beta"));
+      expect(cold).toContain('"thinking":{"type":"disabled"}');
+      for (const body of stretches) expect(body).not.toContain("MEMORY AMBER");
+      await rounds(one, ["gamma"], of);
+      const from = one.bodies.length;
+      await one.compactNow(of);
+      for (const body of one.bodies.slice(from)) expect(isColdStretch(body)).toBe(true);
+    }, { ...options, reply: says, runtime: { memoryAuthority: createLocalMemoryAuthority() } });
+    await lab(async (one) => {
+      let fails = true, results = 0;
+      const writer = segmentWriter({ page: () => { if (fails) throw new Error("no answer"); return undefined; } });
+      await one.round("one", "TASK one", [read("alpha"), read("small"), read("small"), read("small"), read("small")], { window: 200_000, above: 180_000, keepTailRatio: 0.001, promptCache: "best-effort", compactor: writer.compactor,
+        onEvent: (event, control) => { if (event.type === "compaction-failed") fails = false; if (event.type === "tool-result" && [2, 4].includes(++results)) control.compact(); } });
+      // Compacting named the long result, though no summary came of it: from then on it is no longer in what is sent.
+      expect(one.bodies.at(-2)).not.toContain(fact("alpha"));
+      expect(writer.stretches.map((request) => [request.summarizeWithPrefix !== undefined, request.begins !== undefined, request.records.some((record) => record.text.includes(`${fact("alpha")}\nalpha line of the log`))])).toEqual([[true, true, true], [false, false, true]]);
+    }, { files: { ...huge, "small.txt": "SMALL" }, toolNames: options.toolNames });
+  });
+
+  it("丢掉的几轮只有问答：回复已经不在上一次请求里，照账单独写，不拿一句问话写成定稿", async () => {
+    let pageFails = true;
+    await lab(async (one) => {
+      const of = { ...modelWrites(one, { segments: { limits: { shortest: 0.001 } } }), window: 200_000, above: 180_000 };
+      for (const at of [1, 2, 3]) await one.round(`t${at}`, `ASK-${at}`, [], of);
+      await one.round("tight", "ASK-4", [], { ...of, window: 5_000, above: 4_000 });
+      expect(shown(one)).toContain("<note>");
+      expect(one.bodies.at(-1)).not.toContain("DECIDED-1");
+      pageFails = false;
+      const { stretches } = await asRun(one, of);
+      for (const at of [1, 2]) {
+        const own = stretches.filter((body) => body.includes(`DECIDED-${at}`));
+        expect(own.map(isColdStretch)).toEqual([true]);
+      }
+      expect(stretches.some((body) => !body.includes("DECIDED-") && /starts \\"ASK-[123]/u.test(body))).toBe(false);
+    }, { ...options, toolNames: ["read"], reply: (body) => {
+      const at = /^ASK-([123])/u.exec(String(messagesOf(body).at(-1)!.content))?.[1];
+      return body.includes("Write one page that says") && pageFails ? " " : says(body) ?? (at && `DECIDED-${at}: the port is 844${at}. ${"Because of this and that. ".repeat(220)}`);
+    } });
+  });
+
+  it("只借给这一轮、没起名字的资料：看过它的段单独写，撤了以后哪一段里都没有它", async () => {
+    await lab(async (one) => {
+      const bytes = new TextEncoder().encode("SECRET-FACT under the mat"), stage = one.runtime().resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "note" });
+      stage.write(bytes);
+      const { ref } = stage.publish(), of = { ...modelWrites(one, { segments: { limits: { shortest: 0.001 } } }), window: 200_000, above: 180_000 };
+      await rounds(one, ["alpha"], of);
+      let results = 0;
+      const from = one.bodies.length;
+      await one.round("beta", "TASK beta", [read("beta"), read("small"), read("small"), read("small")], { ...of, agent: { mount: { textResources: [{ ref, as: "original" }] } }, onEvent: (event, control) => { if (event.type === "tool-result" && ++results === 3) control.compact(); } });
+      const stretches = one.bodies.slice(from).filter((body) => body.includes("The first line is a title"));
+      expect(stretches.map(isColdStretch).toSorted()).toEqual([false, true]);
+      for (const body of stretches) expect(body).not.toContain("SECRET-FACT");
+    }, { ...options, toolNames: ["read"], reply: says });
+  });
+
+  it("步子跑着的时候人又补了一句：写到那里的段看得到这句，说的是第几句也对得上", async () => {
+    await lab(async (one) => {
+      const of = { ...modelWrites(one, { segments: { limits: { shortest: 0.001, longest: 0.05 } } }) };
+      for (const name of ["alpha", "beta"] as const) await one.round(name, "continue", [read(name)], of);
+      let results = 0, calls = 0;
+      const from = one.bodies.length;
+      await one.round("three", "continue", [read("gamma"), read("delta"), read("small"), read("small"), read("small")], { ...of, onEvent: (event, control) => {
+        if (event.type === "tool-call" && ++calls === 1) void control.steer({ text: "continue" });
+        if (event.type === "tool-result" && ++results === 4) control.compact();
+      } });
+      const stretches = one.bodies.slice(from).filter((body) => body.includes("The first line is a title") && !isColdStretch(body));
+      expect(stretches.length).toBeGreaterThan(2);
+      const begins = stretches.toSorted((one, two) => one.length - two.length).map((body) => [(["delta", "gamma", "beta", "alpha"] as const).find((name) => body.includes(fact(name))),
+        messagesOf(body).slice(0, -1).filter(({ role, content }) => role === "user" && content === "continue").length, /it begins with (?:the user's message that starts [^,]*, (.*?) of the user's messages|the step right behind)/u.exec(body)?.[1] ?? "a step"]);
+      expect(begins).toEqual([["alpha", 1, "the last"], ["beta", 2, "the last"], ["gamma", 4, "the first of the last 2"], ["delta", 4, "a step"]]);
+    }, { ...options, toolNames: ["read"], reply: says });
+  });
+
+  it("接着上一次请求写的段，前面的它都看过：收回一份资料，用到它的那一段和它后面写的都作废，它前面的不动", async () => {
+    for (const [taken, stays] of [[0, 0], [1, 1]] as const) await lab(async (one) => {
+      const refs: ExactRef<"resource">[] = [], of: RoundOptions = { ...modelWrites(one, { segments: { limits: { shortest: 0.001 } } }), window: 200_000, above: 180_000 };
+      await rounds(one, ["alpha", "beta"], of, refs);
+      const { stretches } = await asRun(one, of);
+      expect(stretches.some(isColdStretch)).toBe(false);
+      await one.round("look", "TASK look", [], of);
+      const before = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content)).filter((text) => text.includes("[earlier in this conversation"));
+      await one.runtime().resources.revoke(refs[taken]!);
+      const from = one.bodies.length;
+      await one.round("after", "TASK after", [], of);
+      const left = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content));
+      expect(before.filter((text) => left.includes(text))).toHaveLength(stays);
+      // What a lost part stood for is there word for word again, without what was taken back. Only the page beside a part that stays is written at once.
+      expect(one.bodies.slice(from).filter((body) => body.includes("Write one page that says"))).toHaveLength(stays);
+      expect(left.some((text) => text.includes(taken === 0 ? fact("beta") : "TASK beta"))).toBe(true);
+      for (const body of one.bodies.slice(from)) expect(body).not.toContain(fact(NAMES[taken]!));
+    }, { files: { ...huge, "small.txt": "SMALL" }, toolNames: options.toolNames, reply: says });
   });
 });

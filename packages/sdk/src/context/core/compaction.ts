@@ -216,7 +216,7 @@ export interface ContextCompactor {
 /** Writes one text at a time. What is asked for, where it is cut and what becomes of it is decided outside. */
 export interface SegmentWriting {
   readonly limits: SegmentLimits;
-  /** One stretch, from its records alone. The first line is its title. */
+  /** One stretch. The first line is its title. */
   stretch(input: StretchRequest): Promise<string>;
   /** The page on where things stand, in the place of the one before it. It is asked as a whole snapshot is. */
   page(input: ContextCompactionRequest & { readonly maxTokens: number }): Promise<string>;
@@ -228,8 +228,12 @@ export interface StretchRequest extends Pick<ContextCompactionRequest, "signal" 
   /** What the person had said before it. */
   readonly before: readonly string[];
   readonly maxTokens: number;
-  /** It covers several matters that were written of before: this time only what matters most of each. */
-  readonly merged?: true;
+  /**
+   * Asks behind the last request, cut off where the stretch ends: read at the cached price, with nothing of what came later in sight.
+   * `begins` says where in it the stretch begins. Absent where that request did not hold all of it: then `records` is what there is.
+   */
+  readonly summarizeWithPrefix?: NonNullable<ContextCompactionRequest["summarizeWithPrefix"]>;
+  readonly begins?: string;
 }
 
 export interface ContextCompactionRequest {
@@ -415,8 +419,8 @@ export function wrapRetainedExcerpt(record: {
 export type SnapshotPart =
   | { readonly kind: "summary"; readonly text: string; readonly boundary?: string }
   | { readonly kind: "excerpt"; readonly boundary?: string; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string }
-  /** One stretch, written from its records. `merged`: several that were written of before, from the records again. */
-  | StretchLabel & { readonly kind: "segment"; readonly boundary?: string; readonly merged?: true; readonly title: string; readonly text: string }
+  /** One stretch, written from its records. */
+  | StretchLabel & { readonly kind: "segment"; readonly boundary?: string; readonly title: string; readonly text: string }
   /** The earliest stretches, a line each. */
   | { readonly kind: "titles"; readonly boundary?: string; readonly titles: readonly StretchTitle[] }
   /** Where things stand. It stands for no rows of its own: it goes and comes without anything being read again. */
@@ -455,7 +459,7 @@ export function restoreSnapshotParts(parts: unknown, maxBytes?: number): readonl
     let part: SnapshotPart;
     if (raw.kind === "titles" && Array.isArray(raw.titles) && raw.titles.length > 0 && raw.titles.every(isStretchTitle)) part = { kind: "titles", titles: raw.titles };
     else if (raw.kind === "segment" && isLabel(raw) && typeof raw.title === "string") {
-      part = { kind: "segment", rounds: raw.rounds, entry: raw.entry, ...(raw.merged === true && { merged: true as const }), title: raw.title, text: raw.text };
+      part = { kind: "segment", rounds: raw.rounds, entry: raw.entry, title: raw.title, text: raw.text };
     } else if (raw.kind === "page") part = { kind: "page", text: raw.text };
     else if (raw.kind === "summary") part = { kind: "summary", text: raw.text };
     else if (raw.kind === "excerpt" && COMPACTION_SOURCES.includes(raw.source) &&
