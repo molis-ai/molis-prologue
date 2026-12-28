@@ -396,7 +396,7 @@ export async function armBackgroundWake(input: {
   const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
-  type Candidate = { child: SubagentHandle; on: WaitCondition; name: string; node: string; startedAtMs: number };
+  type Candidate = { child: SubagentHandle; on: WaitCondition; name: string; node: string; attempt: string };
   const finished: Candidate[] = [], going: Candidate[] = [];
   // Capture the registry and the corresponding board steps together before reading
   // receipts. If a step ends during that read, arm will observe it immediately.
@@ -414,7 +414,7 @@ export async function armBackgroundWake(input: {
     if (at === undefined || node === undefined || (active && node.state === "cancelled")) continue;
     const asked = input.interrupted && active ? input.askedPersonAtMs?.(child) : undefined;
     (active ? going : finished).push({
-      child, on: { kind: "node", board: at.board.id, node: at.node, asks: asked === undefined ? {} : { since: asked + 1 } }, node: at.node, startedAtMs: node.attempts.at(-1)?.startedAtMs ?? 0,
+      child, on: { kind: "node", board: at.board.id, node: at.node, asks: asked === undefined ? {} : { since: asked + 1 } }, node: at.node, attempt: at.attempt,
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
     });
   }
@@ -427,8 +427,8 @@ export async function armBackgroundWake(input: {
   const previous = finished.flatMap(({ child }) => child.parentRun.id === input.run.id ? [] : [child]);
   const unread = previous.length ? await input.unread?.(previous) : undefined;
   const before = input.interrupted ? goneOnFrom(input.waits.list({ board: binding.board, node: binding.node }), session.id, binding) : undefined;
-  const ended = finished.filter(({ child, node, startedAtMs }) => (child.parentRun.id === input.run.id || unread?.has(subagentReportKey(child)))
-    && !(startedAtMs <= (before?.get(node) ?? -1)));
+  const ended = finished.filter(({ child, node, attempt }) => (child.parentRun.id === input.run.id || unread?.has(subagentReportKey(child)))
+    && !before?.get(node)?.has(attempt));
   const armed = [...ended, ...going].slice(0, input.limits.maxConditions);
   if (armed.length < 1) return;
   const on = armed.map((one) => one.on);

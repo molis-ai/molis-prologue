@@ -62,13 +62,17 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       const state = approvalWaitState(effect);
       return state === undefined ? undefined : { kind: question.kind, ...state, ...session };
     },
-    node: (board, node) => {
+    node: (board, node, waiter) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
         // A refused attempt can lack a Run and displace the only retained attempt. Use its session,
         // never an older holder. The hand-back event may precede the registry's generation update.
         const attempt = found?.attempts.at(-1);
         const child = attempt && subagentRegistry.linkForSession(attempt.session.id, attempt.run?.id);
+        // A child may open a descendant. Its exact session and run identify the attempt there, even though
+        // authority.node still names the step it was given. A reservation has not run yet.
+        const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
+          && !child.queued && child.unstartedRun !== child.run.id;
         const returned = child && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
           && child.authority?.board.id === board && child.authority.node === node
           && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
@@ -89,6 +93,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         const report = finishedStep || back ? subagentRegistry.reportOf(child.ref) : undefined;
         const reporting = (finishedStep || back) && !report && !!subagentRegistry.settledOf(child.ref);
         return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }),
+          ...(observed && { attempt: attempt.id }),
           ...(reporting && { reportingTo: child.parentSession.id }), ...(back && report?.state === "completed" && { answered: true as const }),
           ...((withdrawn || report?.state === "cancelled") && { withdrawn: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };

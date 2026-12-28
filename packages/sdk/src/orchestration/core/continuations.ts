@@ -2,6 +2,7 @@ import type { SubagentRegistry } from "./subagent.js";
 import { subagentResultMaterial } from "./subagent-writeback.js";
 import type { EnvelopeAttachment } from "../../delivery/core/index.js";
 import { armBoundedTimeout, createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { observedEnd } from "./wait-observations.js";
 import { describeWait, type WaitRegistry } from "./waits.js";
 import { MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type CollaborationHost, type ContinuationStartRequest, type ContinuationStartAnswer } from "./collaboration-host.js";
 import { boundedNote } from "./taskboard-contract.js";
@@ -167,8 +168,7 @@ export function createContinuationDriver(deps: {
     const work = (async () => {
       const wait = deps.waits.get(continuation.wait.ref.id);
       for (const [index, condition] of (wait?.on ?? []).entries()) {
-        if (condition.kind !== "node") continue;
-        if (!ended(wait?.observations[index])) continue;
+        if (condition.kind !== "node" || !observedEnd(wait?.observations[index])) continue;
         for (const one of await deps.reportsOf(condition.board, condition.node)) {
           await deps.material(continuation.target.session, one.key, one.text, one.from, one.attachments);
         }
@@ -466,10 +466,6 @@ export function createContinuationDriver(deps: {
 }
 
 const conflict = (error: unknown): boolean => isPrologueError(error) && error.code === "TASKBOARD_CONTINUATION_CONFLICT";
-// Only a step that ended has a report. One that only asked (its observation names the question), or is still going under a
-// wait the first to settle decides, reports when it ends.
-const ended = (seen: { readonly status: string; readonly source?: unknown } | undefined): boolean =>
-  seen?.source === undefined && (seen?.status === "satisfied" || seen?.status === "failed");
 // A start the session cannot take now (a round going or starting, recovery, a parked run) is not now, not a refusal.
 const BUSY = new Set<string | undefined>(["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"]);
 // Storage that may be there again by itself. Anything else waits for a round, the App or a restart.
