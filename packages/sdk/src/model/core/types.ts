@@ -709,7 +709,8 @@ export type ModelEvent =
       yielded?: readonly import("../../kernel/core/index.js").ExactRef<"subagent">[];
     }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>
-  | Readonly<{ type: "cancelled" }>;
+  /** Only a cancellation initiated by Runtime shutdown has a reason. */
+  | Readonly<{ type: "cancelled"; reason?: "shutdown" }>;
 
 /** 未知帧留多少字节。够查，不够把整条流搬进事件账。 */
 export const UNKNOWN_FRAME_LIMIT = 512;

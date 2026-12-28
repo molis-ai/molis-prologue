@@ -9793,6 +9793,7 @@ export type ModelEvent = Readonly<{
     error: import("../../kernel/core/index.js").PrologueError;
 }> | Readonly<{
     type: "cancelled";
+    reason?: "shutdown";
 }>;
 
 model/core/types.d.ts :: ModelMessage

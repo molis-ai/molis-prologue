@@ -2140,6 +2140,28 @@ describe("subagent-writeback", () => {
     calls("c1", "dispatch-subagent", { instruction: "CHILD: look around", tools: [], idempotencyKey: "kid", ...extra });
 
   describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Session）", () => {
+    it("records shutdown for both the live parent and the child it cancels", async () => {
+      const storageRoot = temp("wb-shutdown-"), held = deferred();
+      let parentCalls = 0;
+      const { host, bodies } = scriptedNodeHost(storageRoot, {
+        parent: [dispatchChild({ background: true }), says("late parent")],
+        child: [says("late child")], woken: [],
+      }, who => who === "child" || (who === "parent" && ++parentCalls === 2) ? held.promise : undefined);
+      const { runtime, session, start, rootRef } = await boot({ ...host, async cancelModelNetwork() { held.resolve(); } });
+      const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start,
+        agent: { idempotencyKey: "close-family", mode: "build" } });
+      await waitUntil(() => parentCalls === 2 && bodies.some(b => b.who === "child"));
+      const child = runtime.subagents.list()[0]!;
+      await runtime.shutdown();
+      const next = await boot(createNodeHost({ storageRoot }));
+      for (const attempt of [{ session: session.ref, run: run.ref }, child]) {
+        const reopened = (await next.runtime.sessions.open(attempt.session))!;
+        const events = await reopened.replay(attempt.run);
+        expect(events.at(-1)).toEqual({ type: "cancelled", reason: "shutdown" });
+      }
+      expect(bodies).toHaveLength(3);
+    }, 30_000);
+
     it.each([false, true])("并发开跑只消费一次注入（跨 Runtime：%s）", async (across) => {
       const { host, bodies } = scriptedNodeHost(temp("wb-consume-"), { parent: [says("one"), says("two")], child: [], woken: [] });
       const { runtime, session, start } = await boot(host);
