@@ -1420,7 +1420,7 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
       board = await boards.transition({ ref: board.ref, nodeId: id, to: "running" });
     }
     const children = ids.map((id, at) => ({
-      ref: mintRef("subagent", `sub-${id}`), run: mintRef("run", `r-${id}`), parentRun, parentSession, character: undefined,
+      ref: mintRef("subagent", `sub-${id}`), run: mintRef("run", `r-${id}`), session: mintRef("session", `s-${id}`), parentRun, parentSession, character: undefined,
       state: at < 8 ? "running" : "completed",
     }));
     let armed: { arrangement: { on: readonly { node: string }[] } } | undefined;
@@ -1442,6 +1442,27 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     });
     expect(armed?.arrangement.on.map(one => one.node)).toEqual(["c0"]);
     expect(armed?.arrangement).not.toHaveProperty("deadlineMs");
+    // The run failed. c8 was called off, c7 is back and was gone on from before, c6 came back only after that wait; c0 asks the person, whose question it stays.
+    children.forEach((child, at) => { if (at > 1) child.state = "completed"; });
+    children[8]!.state = "cancelled";
+    const over = (node: string, settledAtMs: number) => ({ scope: { kind: "board-step", board: board.ref.id, node: "step", generation: 1 }, session: parentSession, state: "satisfied", settledAtMs,
+      on: [{ kind: "node", board: board.ref.id, node }], observations: [{ status: "satisfied", atMs: settledAtMs }] });
+    const fails = (interrupted: boolean) => armBackgroundWake({
+      boards, waits: { ...waits, list: () => [over("c7", 5), over("c6", 0)] } as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
+      binding: { board: board.ref.id, node: "step", generation: 1 }, nowMs: 10, reminded: new Set(),
+      ...(interrupted && { interrupted }), askedPersonAtMs: child => child.session.id === "s-c0" ? 7 : undefined, limits: { maxConditions: Infinity, maxReasonChars: 2_000, autoContinue: true },
+    });
+    await fails(true);
+    const waited = armed!.arrangement.on as readonly { node: string; asks: unknown }[];
+    expect(waited.map(one => one.node)).not.toContain("c7");
+    expect(waited.map(one => one.node)).not.toContain("c8");
+    expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c6", asks: {} });
+    expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c0", asks: { since: 8 } });
+    expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c1", asks: {} });
+    // After a run that ended well all of it is as before.
+    await fails(false);
+    expect(armed!.arrangement.on.map(one => one.node)).toEqual(expect.arrayContaining(["c7", "c8"]));
+    expect(armed!.arrangement.on).toContainEqual({ kind: "node", board: board.ref.id, node: "c0", asks: {} });
   });
 });
 

@@ -172,6 +172,8 @@ export async function driveAgentRun(
       runAbort.abort();
       if (lineageDepth > 0) childStartBarrier.abort(session.ref.id);
       void mutator?.abortForeground().catch(() => undefined);
+      // Its own children stop with it, so nothing waits for them; what an earlier run dispatched still comes back.
+      runCells.preserveChildren ??= new Set();
       void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }, runCells.preserveChildren).catch(() => undefined);
       if (!control.shouldStop()) {
         control.settle("failed");
@@ -558,7 +560,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "delivery" | "parkedRuns" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "effects" | "delivery" | "parkedRuns" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -648,8 +650,8 @@ export function watchAgentRun(
       const cell = runCells.collaboration;
       if (cell !== undefined) {
         const teardown = (async () => {
-          // Background subagents still running when the step's run completes wake the step once all are in, or one fails or asks.
-          if ((event.type === "completed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
+          // Background subagents still running when the step's run is over wake the step once all are in, or one fails or asks. A stop of the whole run stops them instead.
+          if ((event.type === "completed" || event.type === "failed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
                 nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits,
@@ -659,6 +661,11 @@ export function watchAgentRun(
                   await Promise.all(previous.map(child => subagentRegistry.reportOf(child.ref) && subagentRegistry.settledOf(child.ref)));
                   const { available, notices } = await pendingChildUpdates(scope, launch);
                   return new Set(available.flatMap(item => notices.get(item.envelope.id) ?? []));
+                },
+                ...(event.type !== "completed" && { interrupted: true }),
+                askedPersonAtMs: child => {
+                  const latest = scope.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+                  return latest && latest.purpose !== "information" ? latest.preparedAtMs : undefined;
                 },
                 ...(runCells.preserveChildren && { retained: runCells.preserveChildren }) });
             } catch (failure) {

@@ -25,6 +25,21 @@ export function heardQuestions(history: Iterable<HeldWait>, session: string, bin
   return heard;
 }
 
+/** The steps whose end a wait of this session on this step already saw, and when that wait was over: the session goes on from each end once. */
+export function goneOnFrom(history: Iterable<HeldWait>, session: string, binding: RunBinding): ReadonlyMap<string, number> {
+  const seen = new Map<string, number>();
+  for (const { scope, settledAtMs, session: waiter, on, observations } of history) {
+    if (settledAtMs === undefined || waiter.id !== session || scope.kind !== "board-step" || scope.board !== binding.board || scope.node !== binding.node
+      || scope.generation !== binding.generation) continue;
+    on.forEach((condition, i) => {
+      const one = observations[i];
+      if (condition.kind === "node" && condition.board === binding.board && one?.fact !== "node-asks" && (one?.status === "satisfied" || one?.status === "failed"))
+        seen.set(condition.node, Math.max(settledAtMs, seen.get(condition.node) ?? 0));
+    });
+  }
+  return seen;
+}
+
 /** Observations and cycle checks share only the wait's declared sources; they perform no wait effects. */
 export function createWaitObservations(input: { readonly sources: WaitSources; readonly now: () => Promise<number> },
   active: ReadonlyMap<string, HeldWait>, history: ReadonlyMap<string, HeldWait>, closed: AbortSignal) {

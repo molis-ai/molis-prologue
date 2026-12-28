@@ -12,7 +12,7 @@ import { scopeForRun } from "./taskboard-graph.js";
 import { isTerminal } from "./taskboard-contract.js";
 import type { SubagentHandle, SubagentRegistry } from "./subagent.js";
 import { generatedWaitReason, type WaitCondition, type WaitLimits, type WaitRegistry } from "./waits.js";
-import { heardQuestions } from "./wait-observations.js";
+import { goneOnFrom, heardQuestions } from "./wait-observations.js";
 import { subagentReportKey } from "./subagent-report.js";
 
 /**
@@ -365,6 +365,11 @@ export async function settleCollaborationAttempt(
  * is still running or ended untold. Past the condition limit (`config.waits.maxConditions`) the children that already ended
  * untold go first, so none is skipped for the running ones; the ones left out are armed for by the run that wakes, and come
  * back as reports, as before.
+ *
+ * A run that failed, or had only its reply stopped, leaves the same behind (`interrupted`): nobody else would tell the session of it. What
+ * ended is then gone on from once, whatever becomes of the run that goes on: while the model is unreachable, one failed run must not
+ * start the next. A child that was called off brought nothing and is no reason to go on, and neither is a question that waits for the person
+ * by then (`askedPersonAtMs`): it is theirs to answer. One asked after this counts, as after any run.
  */
 export async function armBackgroundWake(input: {
   readonly boards: RunBoard;
@@ -380,6 +385,10 @@ export async function armBackgroundWake(input: {
   readonly unread?: (previous: readonly SubagentHandle[]) => Promise<ReadonlySet<string>>;
   /** A reply-only stop cancels synchronous children. Only accepted background work may wake its parent. */
   readonly retained?: ReadonlySet<string>;
+  /** The run ended without its last words. */
+  readonly interrupted?: boolean;
+  /** When a child at work asked what it asks now, where that is the person's to answer. */
+  readonly askedPersonAtMs?: (child: Pick<SubagentHandle, "session">) => number | undefined;
   readonly limits: Pick<WaitLimits, "maxConditions" | "maxReasonChars" | "autoContinue">;
 }): Promise<void> {
   const { boards, binding, session } = input;
@@ -387,7 +396,7 @@ export async function armBackgroundWake(input: {
   const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
-  type Candidate = { child: SubagentHandle; on: WaitCondition; name: string };
+  type Candidate = { child: SubagentHandle; on: WaitCondition; name: string; node: string; startedAtMs: number };
   const finished: Candidate[] = [], going: Candidate[] = [];
   // Capture the registry and the corresponding board steps together before reading
   // receipts. If a step ends during that read, arm will observe it immediately.
@@ -395,7 +404,7 @@ export async function armBackgroundWake(input: {
     if (child.parentSession.id !== session.id || child.authority?.fromBoard) continue;
     if (input.retained && child.parentRun.id === input.run.id && !input.retained.has(child.ref.id)) continue;
     const active = child.state === "running" || !!child.queued || (child.state === "reconcile-required" && input.parked?.(child));
-    if (!active && input.reminded.has(subagentReportKey(child))) continue;
+    if (!active && (input.reminded.has(subagentReportKey(child)) || input.interrupted && child.state === "cancelled")) continue;
     const from = child.authority?.parentNode !== undefined && child.authority.parentGeneration !== undefined
       ? { board: child.authority.board, node: child.authority.parentNode, generation: child.authority.parentGeneration }
       : boards.attemptOf(child.parentRun);
@@ -403,8 +412,9 @@ export async function armBackgroundWake(input: {
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
     if (at === undefined || node === undefined || (active && node.state === "cancelled")) continue;
+    const asked = input.interrupted && active ? input.askedPersonAtMs?.(child) : undefined;
     (active ? going : finished).push({
-      child, on: { kind: "node", board: at.board.id, node: at.node, asks: {} },
+      child, on: { kind: "node", board: at.board.id, node: at.node, asks: asked === undefined ? {} : { since: asked + 1 } }, node: at.node, startedAtMs: node.attempts.at(-1)?.startedAtMs ?? 0,
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
     });
   }
@@ -416,7 +426,9 @@ export async function armBackgroundWake(input: {
   }
   const previous = finished.flatMap(({ child }) => child.parentRun.id === input.run.id ? [] : [child]);
   const unread = previous.length ? await input.unread?.(previous) : undefined;
-  const ended = finished.filter(({ child }) => child.parentRun.id === input.run.id || unread?.has(subagentReportKey(child)));
+  const before = input.interrupted ? goneOnFrom(input.waits.list({ board: binding.board, node: binding.node }), session.id, binding) : undefined;
+  const ended = finished.filter(({ child, node, startedAtMs }) => (child.parentRun.id === input.run.id || unread?.has(subagentReportKey(child)))
+    && !(startedAtMs <= (before?.get(node) ?? -1)));
   const armed = [...ended, ...going].slice(0, input.limits.maxConditions);
   if (armed.length < 1) return;
   const on = armed.map((one) => one.on);

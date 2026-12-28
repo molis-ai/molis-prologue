@@ -187,7 +187,8 @@ export function wireRunCollaborators(
   const control = createRunControl(frozen, {
     maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
     onStop: (_reason, replyOnly) => {
-      if (replyOnly && runCells.backgroundChildren?.size) runCells.preserveChildren = new Set(runCells.backgroundChildren);
+      // Also with none of its own: what an earlier run dispatched still comes back to the session.
+      if (replyOnly) runCells.preserveChildren = new Set(runCells.backgroundChildren);
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
