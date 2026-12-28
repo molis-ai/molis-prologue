@@ -18,7 +18,7 @@ import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint, type RunThinking } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
+import { armBackgroundWake, bindCollaborationRun, openQuestion, settleCollaborationAttempt } from "../../orchestration/core/index.js";
 import { exitOutcome } from "../../agent/core/index.js";
 
 /**
@@ -663,9 +663,9 @@ export function watchAgentRun(
                   return new Set(available.flatMap(item => notices.get(item.envelope.id) ?? []));
                 },
                 ...(event.type !== "completed" && { interrupted: true }),
-                askedPersonAtMs: child => {
-                  const latest = scope.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-                  return latest && latest.purpose !== "information" ? latest.preparedAtMs : undefined;
+                questionForPerson: child => {
+                  const open = openQuestion(scope.effects.pendings.openOf(child.session.id));
+                  return open && open.purpose !== "information" ? open.ref.id : undefined;
                 },
                 ...(runCells.preserveChildren && { retained: runCells.preserveChildren }) });
             } catch (failure) {

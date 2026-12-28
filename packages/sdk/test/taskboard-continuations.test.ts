@@ -1378,6 +1378,22 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     w.waits.close();
   });
 
+  it("an unanswered question after the deadline is new to the next wait, even if a sibling made the deadline", async () => {
+    const w = world();
+    try {
+      const arm = (at: number, deadlineMs: number) => w.waits.arm({ session: me, by: "app", reason: "both helpers",
+        arrangement: { ...w.arrangement(["x", "y"].map(node => ({ kind: "node", board: "p", node, asks: {} }))), mode: "all", early: true, deadlineMs } }, at);
+      const { wait } = await arm(1_000, 6_000);
+      w.asked.set("x", { id: "late", revision: 1, askedAtMs: 6_001 });
+      w.asked.set("y", { id: "on-time", revision: 1, askedAtMs: 6_000 });
+      await w.waits.check(6_002);
+      expect(w.waits.get(wait.ref.id)).toMatchObject({ state: "satisfied", observations: [{ status: "pending" }, { status: "satisfied" }] });
+      expect((await arm(6_002, 9_000)).wait).toMatchObject({ state: "satisfied",
+        observations: [{ status: "satisfied", source: { ref: "late" } }, { status: "pending" }] });
+    } finally { w.waits.close(); }
+  });
+
+
   it.each([900, 800])("RR-07 同一步骤前一题已通知，下一题不受重复时刻或墙钟回拨影响 %s", async askedAtMs => {
     const w = world();
     w.asked.set("x", { id: "first", revision: 1, askedAtMs: 900 });
