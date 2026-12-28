@@ -447,6 +447,66 @@ describe("subagent-recovery", () => {
       } finally { gate.resolve(() => {}); await runtime.shutdown(); }
     }, 30_000);
 
+    it.each((["fails", "stop-reply", "stop-all"] as const).flatMap(ends => [[ends, "回来以后"], [ends, "还在做时"]] as const))("派出子任务的那一轮 %s，发生在它%s：做成的那份照样接着做，全停就不接", async (ends, when) => {
+      root = mkdtempSync(join(tmpdir(), "prologue-interrupted-"));
+      mkdirSync(join(root, "project"));
+      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
+      const gate = Promise.withResolvers<() => void>(), reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
+      const prepare = mixed.host.prepareModelNetwork;
+      let asked = 0;
+      mixed.host.prepareModelNetwork = async request => {
+        if (initialTask(new TextDecoder().decode(request.body)) === "Dispatch a child." && ++asked > 1) {
+          reached.resolve(); await respond.promise;
+          throw createPrologueError("MODEL_NETWORK_FAILED", "model gone");
+        }
+        return prepare(request);
+      };
+      const runtime = await createRuntime({
+        app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } },
+        rules: ASK_WRITE_ALLOW_ORCHESTRATION,
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({ path: join(root, "project") })).ref,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
+          agent: { idempotencyKey: "interrupted-root", mode: "build" },
+          subagents: { admission: "app", onStarted({ defer }) { defer("held-1", gate.promise); } },
+        });
+        await reached.promise;
+        const child = runtime.subagents.list()[0]!, back = () => vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
+        if (when === "回来以后") { gate.resolve(() => {}); await back(); }
+        if (ends !== "fails") started.control.stop("stopped", ends === "stop-reply" ? { replyOnly: true } : undefined);
+        respond.resolve();
+        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe(ends === "fails" ? "failed" : "cancelled");
+        const step = () => runtime.boards.get(child.authority!.board).nodes.find(node => node.id === "root")!;
+        if (ends === "stop-all") {
+          await vi.waitFor(() => expect(step().attempts.at(-1)?.state).toBe("settled"));
+          expect(runtime.waits.list()).toEqual([]);
+          return;
+        }
+        await vi.waitFor(() => expect(runtime.waits.list()).toHaveLength(1));
+        if (when === "还在做时") { expect(runtime.waits.list()[0]!.state).toBe("waiting"); gate.resolve(() => {}); await back(); }
+        await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
+        expect(runtime.waits.list().map(wait => [wait.state, wait.observations.map(one => one.status)])).toEqual([["satisfied", ["satisfied"]]]);
+        // The model stays gone: the run that goes on from it fails as well, and does not start another.
+        mixed.host.prepareModelNetwork = async () => { throw createPrologueError("MODEL_NETWORK_FAILED", "model gone"); };
+        const next = await runtime.startAgentRun({
+          session: (await runtime.sessions.open(child.parentSession))!, collaboration: { board: child.authority!.board.id, node: "root" },
+          rootRef: (await runtime.workspace.authorize({ path: join(root, "project") })).ref,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "Go on." }] },
+          agent: { idempotencyKey: step().continuation!.requestKey, mode: "build" },
+        });
+        expect((await terminalOf(next.run)).events.at(-1)?.type).toBe("failed");
+        await vi.waitFor(() => expect(step().attempts.at(-1)).toMatchObject({ run: { id: next.run.ref.id }, state: "settled" }));
+        expect(runtime.waits.list()).toHaveLength(1);
+        expect(step().continuation?.state).toBe("started");
+      } finally { gate.resolve(() => {}); respond.resolve(); await runtime.shutdown(); }
+    }, 30_000);
+
     it.each(["release", "wait-parent", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-reply-restart", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
       root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
       mkdirSync(join(root, "project"));
