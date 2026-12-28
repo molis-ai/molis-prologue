@@ -3,9 +3,9 @@
  *
  * 用在三处：压完还放不下、摘要没写成而窗口已满、对方说这次请求太大。一档一档收，放得下就停：
  *
- *   0. 分段压缩过的，最早的几段先只留一行，标题和要点都在；这样还不够，就先不动它们：写成的只写一次，旧的步骤账上还有，下次能补；
+ *   0. 分段压缩过的，最早的几段先只留标题和写它时放在最前面的几行；这样还不够，就先不动它们：写成的只写一次，旧的步骤账上还有，下次能补；
  *   1. 旧的步骤只留做完的写入和命令，各一行；
- *   2. 只留模型还没答的那一段是全的，技能正文按需再读；还不够，才收各段，行也再缩短；
+ *   2. 只留模型还没答的那一段是全的，技能正文按需再读；还不够，才收各段，收短了的也再缩短；
  *   3. 那一段里的长结果也截短，说明少了多少、怎么再要；
  *   4. 那些行从最早的起合成一条数目，一次一半；
  *   5. 最早的几条原话改成开头加出处。这一轮的任务、固定资料（前几跑说过、这一跑还挂着的也算）和跑中插的话不动。
@@ -98,7 +98,7 @@ export function releaseHistory(input: {
     for (let shorter = step(left); shorter; shorter = step(left)) { left = shorter; if (fits(left)) return { rows: left, enough: true }; }
     return { rows: left, enough: false };
   };
-  // Titles and points are all that is left of a stretch: they do not go for want of a little room.
+  // The few lines are all that is left of a stretch: they do not go for want of a little room.
   const parts = shrunk(given, shrinkEarliest);
   if (parts.enough) return { history: parts.rows, cut: 0 };
   const history = compactionProjection(given);

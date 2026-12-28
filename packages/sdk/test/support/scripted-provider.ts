@@ -89,7 +89,9 @@ export interface Bench {
   /** Another process: a new Runtime on the same storage, and the same conversation opened from it. */
   readonly restart: () => Promise<void>;
   readonly run: (said: string, replies: readonly Reply[], extra?: Omit<Partial<StartInput>, "agent" | "start"> & { readonly agent?: Partial<StartInput["agent"]>; readonly as?: Protocol; readonly model?: string; readonly params?: StartInput["start"]["params"];
-    readonly start?: Partial<StartInput["start"]>; readonly ends?: "completed" | "failed" | "cancelled" },
+    readonly start?: Partial<StartInput["start"]>; readonly ends?: "completed" | "failed" | "cancelled";
+    /** Does not look back at what was said before. */
+    readonly fresh?: boolean },
     during?: (event: ModelEvent, control: AgentControl) => void) => Promise<ModelEvent[]>;
 }
 
@@ -136,11 +138,11 @@ export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<v
         now = await open();
         session = (await now.runtime.sessions.open(session.ref))!;
       },
-      run: async (said, replies, { agent, as = protocol, model = "m", params, start, ends = "completed", ...extra } = {}, during) => {
+      run: async (said, replies, { agent, as = protocol, model = "m", params, start, ends = "completed", fresh, ...extra } = {}, during) => {
         const { runtime, credentialRef, rootRef } = now;
         script = [...replies];
         speaking = as;
-        const { run, control } = await runtime.startAgentRun({ session, rootRef, history: "session",
+        const { run, control } = await runtime.startAgentRun({ session, rootRef, ...(!fresh && { history: "session" as const }),
           start: { protocol: as, endpoint, model, credentialRef, promptCache: "best-effort", ...(params && { params }),
             messages: [{ role: "system", text: "Keep it short." }, { role: "user", text: said }], ...start }, ...extra,
           agent: { idempotencyKey: `run-${String(++starts)}`, mode: "build", toolNames: ["read", "write", "run-command", "read-resource"], ...agent } });

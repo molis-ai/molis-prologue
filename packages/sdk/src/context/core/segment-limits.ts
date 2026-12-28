@@ -6,7 +6,7 @@ export interface SegmentLimits {
   readonly longest: number;
   /** How long a stretch's summary may be, of what it was written from. */
   readonly summary: number;
-  /** All summaries and titles together, of the window. Beyond it the earliest summaries become title lines. */
+  /** All summaries and titles together, of the window. Beyond it the earliest summaries are told in a few lines, then in one. */
   readonly total: number;
   /** The page that says where things stand, of the window. */
   readonly page: number;

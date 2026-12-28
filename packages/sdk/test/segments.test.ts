@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { mintRef } from "../src/kernel/core/index.js";
 import type { ModelEvent } from "../src/index.js";
-import { readRecordedStretch } from "../src/index.js";
+import { readRecordedRound } from "../src/index.js";
 import { compactInSegments, withLentKept } from "../src/agent/core/segmented-compaction.js";
 import { assistantToolsRecord, compactionProjection, releasedNote, toolResultRecord, type AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
-import { beginningOf, createConservativeCounter, follows, ledgerRows, mainPointOf, projectSnapshotPart, restoreSnapshotParts, shorterTitles, snapshotText, splitStretch, stretchName, stretchOf, titleAndText, type HistoryTurn, type LedgerRow, type StretchTitle } from "../src/context/core/index.js";
+import { beginningOf, briefOf, createConservativeCounter, entryOf, follows, ledgerRows, mainPointOf, projectSnapshotPart, restoreSnapshotParts, roundEntry, shorterTitles, snapshotText, splitStretch, stretchName, stretchOf, titleAndText, type HistoryTurn, type LedgerRow, type StretchTitle } from "../src/context/core/index.js";
 import { projectEntries, recordedConversation } from "../src/session/core/index.js";
 import { segmentWriter } from "./support/segment-writer.js";
 
@@ -149,23 +149,68 @@ describe("入口、标题和存档", () => {
     const ledger: Record<string, ModelEvent[]> = {
       a: [{ type: "prompt", role: "user", text: "Fix the import", atMs: 1 }, { type: "opening-told", items: [{ kind: "text", name: "brief", resource: "res", revision: 1, as: "original" }] }, { type: "tool-call", call: { id: "1", name: "read", input: { path: "x" } } }, { type: "tool-result", callId: "1", name: "read", text: "SECRET BODY", outcome: "returned" }, { type: "text-delta", text: "Fixed." }, { type: "completed" }],
       b: [{ type: "prompt", role: "user", text: "And the export", atMs: 1 }, { type: "tool-call", call: { id: "2", name: "write", input: { path: "y" } } }, { type: "tool-result", callId: "2", name: "write", text: "no", outcome: "failed" }, { type: "tool-call", call: { id: "3", name: "write", input: {} } }] };
-    const open = (entry: string) => readRecordedStretch({ entry, runs: ["a", "b"], events: (id) => Promise.resolve(ledger[id]!) });
-    const all = await open("a:0..b:4");
-    expect(all).toEqual([
-      { round: 1, runId: "a", entry: "a:0..a:end", said: ["Fix the import"], given: [{ name: "brief", ref: { kind: "resource", id: "res", revision: 1 } }], replies: ["Fixed."], steps: [{ callId: "1", name: "read", input: { path: "x" }, outcome: "returned" }] },
-      { round: 2, runId: "b", entry: "b:0..b:4", said: ["And the export"], given: [], replies: [], steps: [{ callId: "2", name: "write", input: { path: "y" }, outcome: "failed" }, { callId: "3", name: "write", input: {}, outcome: "unknown" }] }]);
-    expect(JSON.stringify(all)).not.toContain("SECRET BODY");
-    expect((await open(all![1]!.entry))!.map((one) => one.round)).toEqual([2]);
-    expect(await open("a:0..x:4")).toBeUndefined();
+    const open = (entry: string) => readRecordedRound({ entry, runs: ["a", "b"], events: (id) => Promise.resolve(ledger[id]!) });
+    expect(await open("r1")).toEqual({ round: 1, runId: "a", entry: "r1", said: ["Fix the import"], given: [{ name: "brief", ref: { kind: "resource", id: "res", revision: 1 } }], replies: ["Fixed."], steps: [{ callId: "1", name: "read", input: { path: "x" }, outcome: "returned" }] });
+    expect(await open("r2")).toEqual({ round: 2, runId: "b", entry: "r2", said: ["And the export"], given: [], replies: [], steps: [{ callId: "2", name: "write", input: { path: "y" }, outcome: "failed" }, { callId: "3", name: "write", input: {}, outcome: "unknown" }] });
+    expect(JSON.stringify([await open("r1"), await open("r2")])).not.toContain("SECRET BODY");
+    // Only what comes behind so many of its entries, and never a round that is not there.
+    expect((await open("r2.3"))!.steps.map((one) => one.callId)).toEqual(["3"]);
+    expect([(await open(" R2 "))!.round, (await open("r2."))!.round]).toEqual([2, 2]);
+    // Its end alone is left behind the last of them: that is still this round.
+    expect(await open("r2.4")).toEqual({ round: 2, runId: "b", entry: "r2.4", said: [], given: [], replies: [], steps: [] });
+    for (const none of ["r0", "r3", "r2.6", "a:0..b:4", "r1..r2", "2", "", "r1.x"]) expect(await open(none), none).toBeUndefined();
   });
 
-  it("标题行再缩短：先从最早的去掉要点，都没有要点了，最早的两行收成一行，入口盖住它们；只剩一行就不再缩", () => {
-    const line = (n: number, point?: string) => ({ rounds: [n, n] as const, entry: `r${n}:0..r${n}:end`, title: `T${n}`, ...(point && { point }), sources: [`s${n}`] });
-    const steps = [[line(1, "P1"), line(2, "P2"), line(3)] as readonly StretchTitle[]];
+  it("没读到的话排在那一轮的账后面：段停在它那里，下一段的名字照样打得开", async () => {
+    const events: ModelEvent[] = [{ type: "prompt", role: "user", text: "go", atMs: 1 }, { type: "prompt", role: "user", text: "NEVER READ", atMs: 2, steerId: "s" }, { type: "text-delta", text: "Done." }, { type: "completed" }];
+    const entries = projectEntries(mintRef("run", "a"), events).entries, spots = ledgerRows([{ runRef: { id: "a" }, state: "completed", entries }], false).map((row) => row.spot.entries).filter(Number.isFinite), last = Math.max(...spots);
+    expect(last).toBeGreaterThan(entries.length);
+    expect(await readRecordedRound({ entry: roundEntry(1, last), runs: ["a"], events: () => Promise.resolve(events) })).toMatchObject({ round: 1, steps: [] });
+  });
+
+  it("步骤太多分批列，每批说出接着打开哪里，接起来一步不少", async () => {
+    const events: ModelEvent[] = [{ type: "prompt", role: "user", text: "go", atMs: 1 }, ...Array.from({ length: 120 }, (_, n): ModelEvent[] => [{ type: "tool-call", call: { id: `c${n}`, name: "read", input: {} } }, { type: "tool-result", callId: `c${n}`, name: "read", text: "x", outcome: "returned" }]).flat()];
+    const listed: string[] = [];
+    for (let entry: string | undefined = "r1"; entry !== undefined;) {
+      const page: Awaited<ReturnType<typeof readRecordedRound>> = await readRecordedRound({ entry, runs: ["a"], events: () => Promise.resolve(events) });
+      expect(page!.steps.length).toBeLessThanOrEqual(50);
+      expect(page!.steps.every((one) => one.outcome === "returned")).toBe(true);
+      listed.push(...page!.steps.map((one) => one.callId));
+      entry = page!.more;
+    }
+    expect(listed).toEqual(Array.from({ length: 120 }, (_, n) => `c${n}`));
+  });
+
+  it("入口按轮说：一轮一个，从中间开始的带上位置；写进段和短行里的都这么说", () => {
+    expect([roundEntry(5), roundEntry(5, 7)]).toEqual(["r5", "r5.7"]);
+    expect([entryOf("r5"), entryOf("r5.7"), entryOf("r")]).toEqual([{ round: 5, behind: 0 }, { round: 5, behind: 7 }, undefined]);
+    const under = (first: number, last: number, entry: string) => /(entr.*)\.\]/u.exec(snapshotText({ kind: "segment", rounds: [first, last], entry, title: "T", text: "body" }))![1];
+    expect([under(5, 5, "a:0..a:end"), under(5, 5, "a:b:7..a:b:9"), under(4, 5, "a:3..b:6"), under(4, 9, "a:0..f:end")]).toEqual(["entry r5", "entry r5.7", "entries r4.3 and r5", "entries r4 to r9"]);
+    const short = snapshotText({ kind: "titles", titles: [{ rounds: [1, 3], entry: "a:0..c:end", of: 3 }, { rounds: [4, 4], entry: "d:0..d:end", title: "T4", point: "P4" }, { rounds: [5, 5], entry: "e:2..e:end", title: "T5", brief: "P5\nQ5" }] });
+    expect(short.split("\n").slice(1)).toEqual(["rounds 1-3: 3 parts (entries r1 to r3)", "round 4: T4 — P4 (entry r4)", "round 5: T5 (entry r5.2):", "  P5", "  Q5"]);
+  });
+
+  it("再缩短：先从最早的把几行收成一行，再去掉要点，都没有了，最早的两行收成一行，盖住它们的轮次；只剩一行就不再缩", () => {
+    const line = (n: number, more: Partial<StretchTitle> = {}) => ({ rounds: [n, n] as const, entry: `r${n}:0..r${n}:end`, title: `T${n}`, ...more, sources: [`s${n}`] });
+    const steps = [[line(1, { brief: "P1\nQ1" }), line(2, { brief: "P2\nQ2" }), line(3)] as readonly StretchTitle[]];
     for (let next = shorterTitles(steps[0]!); next; next = shorterTitles(next)) steps.push(next);
-    expect(steps.map((one) => one.map(({ title, point, of }) => of ?? `${title}${point ?? ""}`))).toEqual([["T1P1", "T2P2", "T3"], ["T1", "T2P2", "T3"], ["T1", "T2", "T3"], [2, "T3"], [3]]);
+    expect(steps.map((one) => one.map(({ title, brief, point, of }) => of ?? `${title}${brief?.replace("\n", "+") ?? point ?? ""}`)))
+      .toEqual([["T1P1+Q1", "T2P2+Q2", "T3"], ["T1P1", "T2P2+Q2", "T3"], ["T1P1", "T2P2", "T3"], ["T1", "T2P2", "T3"], ["T1", "T2", "T3"], [2, "T3"], [3]]);
     expect(steps.at(-1)![0]).toEqual({ rounds: [1, 3], of: 3, entry: "r1:0..r3:end" });
-    expect(steps[2]![0]).toEqual({ rounds: [1, 1], entry: "r1:0..r1:end", title: "T1", sources: ["s1"] });
+    expect(steps[4]![0]).toEqual({ rounds: [1, 1], entry: "r1:0..r1:end", title: "T1", sources: ["s1"] });
+  });
+
+  it("留下的几行就是写在最前面的那几行：到空行为止，太多太长就到放得下的那一行；只有一行的不算", () => {
+    const brief = (text: string) => briefOf(titleAndText(text));
+    expect(brief("Seats\nThe key lacked the coach.\n- 61 seats\n- locking the table stops refunds\n\nThe rest.\nMore.")).toBe("The key lacked the coach.\n- 61 seats\n- locking the table stops refunds");
+    // An empty line under the first is only how some set it.
+    expect(brief("Seats\n\nThe key lacked the coach.\n\n- 61 seats\n- refunds\n\nThe rest.")).toBe("The key lacked the coach.\n- 61 seats\n- refunds");
+    expect(brief(`Seats\n${Array.from({ length: 9 }, (_, n) => `line ${n}`).join("\n")}`)!.split("\n")).toHaveLength(6);
+    expect(brief(`Seats\nFirst.\nSecond.\n${"字".repeat(500)}`)).toBe("First.\nSecond.");
+    expect(brief(`Seats\nFirst.\n${"w".repeat(1_300)}`)).toBeUndefined();
+    expect(brief("Seats\nOne line.")).toBeUndefined();
+    expect(brief("Seats\n---\nSeats\n- The key lacked the coach.\n- 61 seats\n***\nThe rest.")).toBe("- The key lacked the coach.\n- 61 seats");
+    expect(brief("Only one paragraph, no title.")).toBeUndefined();
   });
 
   it("要点就是标题下面那一行，不另写；只有一段话、没有标题的，没有要点；太长只留开头", () => {
@@ -173,6 +218,8 @@ describe("入口、标题和存档", () => {
     expect(mainPointOf(titleAndText("Import\nImport failed because of the encoding.\nMore."))).toBe("Import failed because of the encoding.");
     expect(snapshotText({ kind: "segment", rounds: [1, 1], entry: "a:0..a:end", title: "Import", text: "Import failed because of the encoding." })).toContain("\nImport\nImport failed");
     expect(mainPointOf(titleAndText("Only one paragraph, no title."))).toBeUndefined();
+    // The mark of a list is not part of what it says, a sign is.
+    expect([mainPointOf({ title: "T", text: "- The key lacked the coach." }), mainPointOf({ title: "T", text: "-5 degrees" }), mainPointOf({ title: "T", text: "---\nOnly line." })]).toEqual(["The key lacked the coach.", "-5 degrees", "Only line."]);
     // As long a sentence in one language as in another.
     expect(mainPointOf(titleAndText(`Seats\n${"字".repeat(400)}\nMore.`))).toBe(`${"字".repeat(150)}…`);
     expect(mainPointOf(titleAndText(`Seats\n${"w".repeat(500)}\nMore.`))).toBe(`${"w".repeat(450)}…`);
@@ -194,10 +241,10 @@ describe("入口、标题和存档", () => {
   });
 
   it("存下再读回来一字不差；写坏的整份不用", () => {
-    const parts = [{ kind: "titles", titles: [{ rounds: [1, 2], entry: "a:0..b:end", title: "T", point: "P", sources: ["s"] }, { rounds: [3, 3], entry: "c:0..c:end" }] }, { kind: "segment", rounds: [4, 4], entry: "d:0..d:end", title: "D", text: "body" }, { kind: "page", text: "now" }] as const;
+    const parts = [{ kind: "titles", titles: [{ rounds: [1, 2], entry: "a:0..b:end", title: "T", point: "P", sources: ["s"] }, { rounds: [3, 3], entry: "c:0..c:end", title: "U", brief: "P\nQ" }] }, { kind: "segment", rounds: [4, 4], entry: "d:0..d:end", title: "D", text: "body" }, { kind: "page", text: "now" }] as const;
     const saved = parts.map((part) => projectSnapshotPart(part)), back = restoreSnapshotParts(JSON.parse(JSON.stringify(saved.map((one) => one.part))));
     expect(back).toEqual(saved);
-    for (const broken of [{ kind: "segment", title: "D", text: "body" }, { kind: "segment", rounds: [0, 1], entry: "e", title: "D", text: "body" }, { kind: "titles", titles: [] }, { kind: "titles", titles: [{ rounds: [1, 1] }] }, { kind: "page", text: " " }]) expect(restoreSnapshotParts([broken])).toBeUndefined();
+    for (const broken of [{ kind: "segment", title: "D", text: "body" }, { kind: "segment", rounds: [0, 1], entry: "e", title: "D", text: "body" }, { kind: "titles", titles: [] }, { kind: "titles", titles: [{ rounds: [1, 1] }] }, { kind: "titles", titles: [{ rounds: [1, 1], entry: "e", brief: 1 }] }, { kind: "page", text: " " }]) expect(restoreSnapshotParts([broken])).toBeUndefined();
   });
 });
 

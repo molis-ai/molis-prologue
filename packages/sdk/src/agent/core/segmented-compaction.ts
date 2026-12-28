@@ -3,8 +3,8 @@
  *
  * 上一次请求里还有那一段的全文，就接着那次请求写，只截到那一段为止：按缓存价读，后来的事它也看不到。没有了，就从事件账上那一段原文写。
  *
- * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，最早的一段就只留一行：标题，和写它时
- * 就写好的一句要点。
+ * 从最早的一段算起，连续写成的才换上：没写成的那一段和它后面的留着原文，下次再写。各段加起来超过上限，最早的一段就只留标题和写它时就写好的
+ * 几行；这样的也多了，最早的再缩成一行。
  * 摘要从来不从摘要写。
  *
  * 位置都按账算（`LedgerSpot`）：历史里的行会收走、会换成引用，账上的原文一直在。每一段从哪到哪写在它自己的入口里，所以切点之前
@@ -19,6 +19,7 @@ import {
   compareSpots,
   follows,
   hasToTell,
+  briefOf,
   mainPointOf,
   shorterTitles,
   isReceiptLine,
@@ -84,14 +85,15 @@ export function withoutLostTitles(record: AgentHistoryRecord, usable: (source: s
   return part?.kind !== "titles" ? undefined : titlesRecord(part.titles.map(one => one.sources?.every(usable) === false ? withoutTitle(one) : one), record.place);
 }
 
-/** The earliest part in full becomes a line. No model is asked. None left: nothing. */
+/** The earliest part in full is told in the few lines it begins with. No model is asked. None left: nothing. */
 export function shrinkEarliest(history: Rows): Rows | undefined {
   const at = history.findIndex(record => partKind(record) === "segment"), record = history[at], part = record?.snapshot?.part;
   if (!record || part?.kind !== "segment") return undefined;
   const before = history.findIndex(one => partKind(one) === "titles"), earlier = history[before]?.snapshot?.part;
   // What stands between the two is not told of here: a list of titles covers all from its first to its last.
   if (before > at || (earlier?.kind === "titles" && !follows(earlier.titles.at(-1)!, part))) return undefined;
-  const point = mainPointOf(part), line: StretchTitle = { rounds: part.rounds, entry: part.entry, title: part.title, ...(point !== undefined && { point }), ...(record.observationIds?.length && { sources: record.observationIds }) };
+  const brief = briefOf(part), point = brief === undefined ? mainPointOf(part) : undefined;
+  const line: StretchTitle = { rounds: part.rounds, entry: part.entry, title: part.title, ...(brief !== undefined && { brief }), ...(point !== undefined && { point }), ...(record.observationIds?.length && { sources: record.observationIds }) };
   const titles = [...earlier?.kind === "titles" ? earlier.titles : [], line];
   return history.flatMap((one, index) => index === before ? [] : index === at ? [titlesRecord(titles, record.place)] : [one]);
 }
@@ -103,8 +105,8 @@ function shrinkTitles(history: Rows): Rows | undefined {
 }
 
 /**
- * What is told of earlier stretches, one step shorter, the earliest first. No model is asked. `crowded`: the lines take so much already
- * that they get shorter before another part becomes one: what is near stays in full. Nothing left to give: nothing.
+ * What is told of earlier stretches, one step shorter, the earliest first. No model is asked. `crowded`: what is told short takes so much
+ * already that it gets shorter before another part joins it: what is near stays in full. Nothing left to give: nothing.
  */
 export function giveWay(history: Rows, crowded: (lines: AgentHistoryRecord) => boolean): Rows | undefined {
   const lines = history.find(record => partKind(record) === "titles");
@@ -192,7 +194,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
     .map(row => row.sources?.every(input.usable) === false && row.record
       ? { ...row, sources: [], record: { ...row.record, text: row.sources.some(one => isResourceSource(one) && !input.usable(one)) ? TAKEN_BACK_RESULT : WITHDRAWN_OUTPUT } } : row);
 
-  const { runs, rows: ledger } = recorded;
+  const { runs, rows: ledger } = recorded, roundOf = (row: LedgerRow): number => recorded.before + row.spot.run + 1;
   const old: Standing[] = [];
   let reached: LedgerSpot | undefined;
   const reach = (spot: LedgerSpot | undefined): void => { if (spot && (!reached || compareSpots(spot, reached) > 0)) reached = spot; };
@@ -277,7 +279,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
     const text = await writing.stretch({ ...input.ask, records: rows.flatMap(row => row.record ? [labelled(row.record)] : []), before, maxTokens,
       ...(behind && { summarizeWithPrefix: behind.ask, begins: beginningOf(rows) }) });
     if (typeof text !== "string" || !text.trim()) throw createPrologueError("CONTEXT_COMPACTION_INVALID", "The summary of a stretch came back empty. Its records stay in place.");
-    return partRecord({ kind: "segment", rounds: [rows[0]!.spot.run + 1, rows.at(-1)!.spot.run + 1], entry: stretchName(runs, from, through),
+    return partRecord({ kind: "segment", rounds: [roundOf(rows[0]!), roundOf(rows.at(-1)!)], entry: stretchName(runs, from, through),
       ...titleAndText(clampTokens(text, maxTokens * 2, tokensIn)) }, [...rows.flatMap(row => row.sources ?? []), ...behind?.sources() ?? []]);
   };
 
@@ -310,7 +312,7 @@ export async function compactInSegments(input: SegmentedInput): Promise<{ readon
     return input.page(pageTokens, unseen.map(piece => {
       // One that does not come to stand is not among what the page was made from: the page may not know it.
       const at = pieces.indexOf(piece), record = at < failedAt ? written[at] : undefined;
-      return { role: "user", source: record ? "generated-summary" as const : "runtime" as const, text: record?.text ?? `[What happened in round ${String(piece.rows[0]!.spot.run + 1)} could not be read this time. Do not take what other parts say of it for settled.]` };
+      return { role: "user", source: record ? "generated-summary" as const : "runtime" as const, text: record?.text ?? `[What happened in round ${String(roundOf(piece.rows[0]!))} could not be read this time. Do not take what other parts say of it for settled.]` };
     }));
   };
   // Nothing of it is used without the page. Those already asked are waited for: they are paid for, and the Run has to hear of it.

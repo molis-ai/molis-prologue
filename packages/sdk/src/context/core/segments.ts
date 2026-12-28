@@ -39,8 +39,9 @@ export interface LedgerRow {
 /** The whole conversation as it was recorded, the running Run included, and where in it a place of the model's history is. */
 export interface RecordedConversation {
   readonly rows: readonly LedgerRow[];
-  /** The Runs in order. A round is known by its number in this list. */
   readonly runs: readonly string[];
+  /** How many rounds the session had before the first of these: one that does not look back holds none of them, and is not the first for that. */
+  readonly before: number;
   spotOf(place: HistoryPlace): LedgerSpot | undefined;
 }
 
@@ -186,7 +187,7 @@ export function splitStretch(rows: readonly LedgerRow[], tokensOf: (row: LedgerR
   return out.map(one => one.rows);
 }
 
-/** The stretch behind `after` up to and with `through`, by a name it can be opened with again (`readRecordedStretch`). */
+/** The stretch behind `after` up to and with `through`, as a part keeps it. */
 export function stretchName(runs: readonly string[], after: LedgerSpot | undefined, through: LedgerSpot): string {
   // From where a Run ended on is from the start of the next one.
   const from = after === undefined ? { run: 0, entries: 0 } : after.entries === Infinity ? { run: after.run + 1, entries: 0 } : after;
@@ -202,10 +203,25 @@ export function stretchOf(name: string, runs: readonly string[]): { readonly aft
   return ends.length === 2 && after && through && compareSpots(after, through) < 0 ? { after, through } : undefined;
 }
 
-/** What a line keeps of a stretch besides its title: the line its writer put right below the title for just that. Nothing is written anew. */
+/** What is kept of a stretch besides its title when its summary goes: the lines its writer put first for just that. Nothing is written anew. */
+const BRIEF = { lines: 6, bytes: 1_200 } as const, hasWords = /[\p{L}\p{N}]/u;
+export function briefOf({ title, text }: { readonly title: string; readonly text: string }): string | undefined {
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of text.split("\n").map(one => one.trim())) {
+    // Neither a rule nor the title once more, and an empty line ends it only where more than one stands before it.
+    if (!hasWords.test(line) || (kept.length < 1 && line === title)) { if (kept.length > 1) break; continue; }
+    if (kept.length === BRIEF.lines || (bytes += utf8ByteLength(line)) > BRIEF.bytes) break;
+    kept.push(line);
+  }
+  // One line is what a line of its own says as well.
+  return kept.length > 1 ? kept.join("\n") : undefined;
+}
+
+/** And when they go too: the first of them. */
 const MAIN_POINT_BYTES = 450;
 export function mainPointOf({ title, text }: { readonly title: string; readonly text: string }): string | undefined {
-  const main = text.split("\n", 1)[0]!.trim();
+  const main = (text.split("\n").find(line => hasWords.test(line)) ?? "").replace(/^(?:[-*•>#]+\s+)+/u, "").trim();
   if (!main || main === title) return undefined;
   // Told in bytes, a sentence may be as long in one language as in another.
   let bytes = 0;
@@ -213,8 +229,13 @@ export function mainPointOf({ title, text }: { readonly title: string; readonly 
   return kept === main ? main : `${kept}…`;
 }
 
-/** One step shorter, the earliest first: a line keeps its title alone, and where none has more than that, the two earliest are told as one. */
+/** One step shorter, the earliest first: a few lines become one, then a line keeps its title alone, and where none has more than that, the two earliest are told as one. */
 export function shorterTitles(titles: readonly StretchTitle[]): readonly StretchTitle[] | undefined {
+  const several = titles.findIndex(one => one.brief !== undefined);
+  if (several >= 0) {
+    const { brief, ...line } = titles[several]!, point = mainPointOf({ title: line.title ?? "", text: brief! });
+    return titles.toSpliced(several, 1, { ...line, ...(point !== undefined && { point }) });
+  }
   const full = titles.findIndex(one => one.point !== undefined);
   if (full >= 0) { const { point: _point, ...line } = titles[full]!; return titles.toSpliced(full, 1, line); }
   const [first, second, ...rest] = titles;

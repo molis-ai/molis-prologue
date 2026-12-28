@@ -793,7 +793,7 @@ readElicitRequest
 readExport
 readMcpPrompt
 readMcpResource
-readRecordedStretch
+readRecordedRound
 readReportedUsage
 ReadResource
 readResultBlock
@@ -4296,6 +4296,7 @@ context/core/segments.d.ts :: RecordedConversation
 export interface RecordedConversation {
     readonly rows: readonly LedgerRow[];
     readonly runs: readonly string[];
+    readonly before: number;
     spotOf(place: HistoryPlace): LedgerSpot | undefined;
 }
 
@@ -4311,6 +4312,7 @@ export interface StretchLabel {
 context/core/stretch-text.d.ts :: StretchTitle
 export interface StretchTitle extends StretchLabel {
     readonly title?: string;
+    readonly brief?: string;
     readonly point?: string;
     readonly of?: number;
     readonly sources?: readonly string[];
@@ -13246,18 +13248,19 @@ export interface SessionSummary {
     readonly title: string | undefined;
 }
 
-session/core/stretch.d.ts :: readRecordedStretch
-export declare function readRecordedStretch({ entry, runs, events }: {
+session/core/stretch.d.ts :: readRecordedRound
+export declare function readRecordedRound({ entry, runs, events }: {
     readonly entry: string;
     readonly runs: readonly string[];
     readonly events: (runId: string) => Promise<readonly ModelEvent[]>;
-}): Promise<readonly RecordedRound[] | undefined>;
+}): Promise<RecordedRound | undefined>;
 
 session/core/stretch.d.ts :: RecordedRound
 export interface RecordedRound {
     readonly round: number;
     readonly runId: string;
     readonly entry: string;
+    readonly more?: string;
     readonly said: readonly string[];
     readonly given: readonly {
         readonly name: string;

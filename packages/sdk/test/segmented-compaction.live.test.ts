@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createConservativeCounter, DEFAULT_SEGMENT_LIMITS } from "../src/context/core/index.js";
-import { assembleAgentContext, createLocalMemoryAuthority, createSameModelCompactor, readRecordedStretch, type ExactRef, type ModelEvent } from "../src/index.js";
+import { assembleAgentContext, createLocalMemoryAuthority, createSameModelCompactor, readRecordedRound, type ExactRef, type ModelEvent } from "../src/index.js";
 import { kinds, lab, type Lab, type RoundOptions, type Step } from "./keep-going-lab.js";
 import { pendingTools } from "./support/history-rows.js";
 import { segmentWriter } from "./support/segment-writer.js";
@@ -18,7 +18,7 @@ const messagesOf = (body: string | undefined): readonly Message[] => (JSON.parse
 const shown = (one: Lab): string[] => messagesOf(one.bodies.at(-1)).slice(1).map(({ role, content }) => {
   const text = String(content);
   if (text.includes("[where things stand.")) return `<${/PAGE-\w+/u.exec(text)?.[0] ?? "page"}>`;
-  if (text.includes("[the beginning of this conversation")) return `<titles ${text.match(/\(entry/gu)!.length}>`;
+  if (text.includes("[the beginning of this conversation")) return `<titles ${text.match(/\((?:entry|entries) /gu)!.length}>`;
   if (text.includes("[earlier in this conversation")) return `<${[...new Set(text.match(/\b[A-Z]+-FACT\b/gu))].join("+") || /(?:Stretch|Merged) \d+/u.exec(text)?.[0]}${text.includes(", in brief") ? " brief" : ""}>`;
   if (text.includes("earlier-content-released")) return "<note>";
   return role === "tool" ? /\w+-FACT|SMALL|no longer|SENT/u.exec(text)?.[0] ?? "result" : role === "assistant" ? "assistant" : /TASK \w+|run-terminal|tool-receipt|tool-call|\w+-FACT|no longer/u.exec(text)?.[0] ?? text.slice(0, 40);
@@ -97,9 +97,10 @@ describe("五条规则", () => {
     }, options);
   });
 
-  it("收成一行时留着写它时就写好的要点；几行占到一半就先缩短它们，近处的段还是全文", async () => {
+  it("超过上限先收成写它时就写好的几行，几行的占到一半才从最早的再收成一行；近处的段还是全文", async () => {
     await lab(async (one) => {
-      const total = 0.04, window = 40_000, counter = createConservativeCounter(), seen: string[] = [], writer = segmentWriter({ limits: { total }, stretch: (request) => `Title of ${writer.marks(request)}\nMain point of ${writer.marks(request)}, ${"in so many words ".repeat(6)}.\n${"The rest. ".repeat(30)}` });
+      const total = 0.04, window = 40_000, counter = createConservativeCounter(), seen: string[] = [];
+      const writer = segmentWriter({ limits: { total }, stretch: (request) => { const of = writer.marks(request); return `Title of ${of}\nMain point of ${of}, ${"in so many words ".repeat(6)}.\nWhat did not work at ${of}.\n\n${"The rest. ".repeat(30)}`; } });
       const of: RoundOptions = { window, above: 36_000, compactor: writer.compactor };
       for (const [at, name] of NAMES.entries()) {
         await rounds(one, [name], of);
@@ -108,17 +109,20 @@ describe("五条规则", () => {
         await one.round(`look-${name}`, "TASK look", [], of);
         const texts = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content)).filter((text) => text.includes("<snapshot-") && !text.includes("[where things stand."));
         expect(texts.reduce((sum, text) => sum + counter.count(text).tokens, 0)).toBeLessThanOrEqual(window * total);
-        const lines = texts.find((text) => text.includes("in a line each"));
-        if (lines) seen.push(lines);
-        if (lines) expect(counter.count(lines).tokens).toBeLessThanOrEqual(window * total / 2 + 200);
+        const short = texts.find((text) => text.includes("[the beginning of this conversation, in short"));
+        if (short) seen.push(short);
+        if (short) expect(counter.count(short).tokens).toBeLessThanOrEqual(window * total / 2 + 200);
+        expect(texts.filter((text) => text.includes("The rest.")).length).toBeGreaterThan(0);
       }
-      const last = messagesOf(one.bodies.at(-1)).map(({ content }) => String(content));
-      // The earliest gave their point first, the later ones still say it, and what is near stands in full.
-      expect(seen[0]).toContain(`Title of ${fact("alpha")} — Main point of ${fact("alpha")}`);
-      expect(seen.at(-1)).not.toContain(`Main point of ${fact("alpha")}`);
-      expect(seen.at(-1)).toContain("Main point of");
-      expect(last.filter((text) => text.includes("The rest.")).length).toBeGreaterThan(0);
       expect(writer.stretches.flatMap((request) => writer.marks(request).split(" "))).toHaveLength(new Set(writer.stretches.flatMap((request) => writer.marks(request).split(" "))).size);
+      const [alpha, late] = [fact("alpha"), seen.at(-1)!];
+      expect(seen[0]).toContain(`round 1: Title of ${alpha} (entry r1):\\n  Main point of ${alpha}, `);
+      expect(seen[0]).toContain(`\\n  What did not work at ${alpha}.`);
+      // Later the earliest has only its first line left, on one line, while those behind it still have theirs.
+      const next = seen.find((text) => !text.includes(`What did not work at ${alpha}`))!;
+      expect(next).toContain(`round 1: Title of ${alpha} — Main point of ${alpha}, `);
+      expect(next).toContain("What did not work at");
+      expect(late).toContain("(entry r1)");
     }, options);
   });
 
@@ -171,15 +175,34 @@ describe("五条规则", () => {
       await rounds(one, ["alpha", "beta"], of);
       await one.compactNow(of);
       await one.round("last", "TASK last", [], of);
-      const runs = (await one.session().terminalRuns()).map((run) => run.id), entries = [...one.bodies.at(-1)!.matchAll(/open under entry \\+"([^"\\]+)/gu)].map((match) => match[1]!);
-      expect(entries).toHaveLength(2);
-      const opened = await readRecordedStretch({ entry: entries[1]!, runs, events: (id) => one.session().replay({ kind: "run", id, revision: 1 } as ExactRef<"run">) });
-      expect(opened).toMatchObject([{ round: 2, said: ["TASK beta"], steps: [{ name: "read", input: { path: "beta.txt" }, outcome: "returned" }] }]);
+      const runs = (await one.session().terminalRuns()).map((run) => run.id), entries = [...one.bodies.at(-1)!.matchAll(/open under entry ([\w.]+)\./gu)].map((match) => match[1]!);
+      expect(entries).toEqual(["r1", "r2"]);
+      const opened = await readRecordedRound({ entry: entries[1]!, runs, events: (id) => one.session().replay({ kind: "run", id, revision: 1 } as ExactRef<"run">) });
+      expect(opened).toMatchObject({ round: 2, entry: "r2", said: ["TASK beta"], steps: [{ name: "read", input: { path: "beta.txt" }, outcome: "returned" }] });
     }, options);
   });
 });
 
 describe("特殊情形", () => {
+  it("不看以前对话的那一轮，也按它在会话里是第几轮来说：入口打开的就是它，下一轮接着用也不变", async () => {
+    await lab(async (one) => {
+      const writer = segmentWriter(), of: RoundOptions = { window: 60_000, above: 50_000, keepTailRatio: 0.001, compactor: writer.compactor };
+      await rounds(one, ["gamma", "delta"], of);
+      let results = 0;
+      await one.round("three", "TASK three", [read("alpha"), read("beta"), read("small"), read("small")], { ...of, fresh: true, onEvent: (event, control) => { if (event.type === "tool-result" && ++results === 3) control.compact(); } });
+      for (const next of [false, true]) {
+        if (next) await one.round("four", "TASK four", [], of);
+        const runs = (await one.session().terminalRuns()).map((run) => run.id), names = [...one.bodies.at(-1)!.matchAll(/earlier in this conversation, round (\d+): .*?open under entry (r\d+)/gu)].map(([, round, entry]) => [Number(round), entry!] as const);
+        const own = names.filter(([round]) => round === 3);
+        expect(own.length).toBeGreaterThan(0);
+        for (const [round, entry] of names) {
+          const opened = await readRecordedRound({ entry, runs, events: (id) => one.session().replay({ kind: "run", id, revision: 1 } as ExactRef<"run">) });
+          expect(opened).toMatchObject({ round, said: [["TASK gamma"], ["TASK delta"], ["TASK three"]][round - 1] });
+        }
+      }
+    }, { files: { ...options.files, "alpha.txt": huge["alpha.txt"]!, "beta.txt": huge["beta.txt"]! }, toolNames: options.toolNames });
+  });
+
   it("有一段没写成：它前面的换上，它和后面的留原文，下次接着写", async () => {
     await lab(async (one) => {
       let broken = true;
@@ -328,10 +351,10 @@ describe("特殊情形", () => {
     }, { files: { ...huge, "small.txt": "SMALL" }, toolNames: options.toolNames });
   });
 
-  it("标题行用到的资料收回了：只有那几行的标题没了，轮次和入口还在，一段都不重写", async () => {
+  it("收成几行的用到的资料收回了：只有它的标题和那几行没了，轮次和入口还在，一段都不重写", async () => {
     for (const midway of [false, true]) await lab(async (one) => {
       const refs: ExactRef<"resource">[] = [];
-      const writer = segmentWriter({ limits: { shortest: 0.001, total: 0.0045 }, stretch: (request) => `Title of ${writer.marks(request)}\nBody.` }), of: RoundOptions = { window: 120_000, above: 110_000, keepTailRatio: 0.001, compactor: writer.compactor };
+      const writer = segmentWriter({ limits: { shortest: 0.001, total: 0.0045 }, stretch: (request) => `Title of ${writer.marks(request)}\nBody.\nBecause of ${writer.marks(request)}.\n\n${"The rest. ".repeat(20)}` }), of: RoundOptions = { window: 120_000, above: 110_000, keepTailRatio: 0.001, compactor: writer.compactor };
       for (const name of NAMES.slice(0, 5)) { await rounds(one, [name], of, refs); await one.compactNow(of); }
       await one.round("look", "TASK look", [], of);
       const before = shown(one).find((row) => row.startsWith("<titles"));
@@ -369,9 +392,9 @@ describe("特殊情形", () => {
       expect(one.bodies.at(-1)).not.toContain("GOAL WORDS");
       expect(one.bodies.at(-1)).toContain("A goal was given.");
       expect(one.bodies.at(-1)).toContain("A note was given.");
-      const runs = (await one.session().terminalRuns()).map((run) => run.id), entry = /open under entry \\+"([^"\\]+)/u.exec(one.bodies.at(-1)!)![1]!;
-      const opened = await readRecordedStretch({ entry, runs, events: (id) => one.session().replay({ kind: "run", id, revision: 1 } as ExactRef<"run">) });
-      expect(opened![0]!.given).toEqual([{ name: "goal", ref: goal }]);
+      const runs = (await one.session().terminalRuns()).map((run) => run.id), entry = /open under entry ([\w.]+)\./u.exec(one.bodies.at(-1)!)![1]!;
+      const opened = await readRecordedRound({ entry, runs, events: (id) => one.session().replay({ kind: "run", id, revision: 1 } as ExactRef<"run">) });
+      expect(opened!.given).toEqual([{ name: "goal", ref: goal }]);
       await one.runtime().resources.revoke(goal);
       await one.round("after", "TASK after", [], of);
       expect(one.bodies.at(-1)).not.toMatch(/A goal was given|GOAL WORDS/u);

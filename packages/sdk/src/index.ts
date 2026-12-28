@@ -179,7 +179,7 @@ export type {
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
 export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type { InputRef } from "./session/api/index.js";
-export { readRecordedStretch, type RecordedRound, type RecordedStep } from "./session/api/index.js";
+export { readRecordedRound, type RecordedRound, type RecordedStep } from "./session/api/index.js";
 export type {
   InputQueueView,
   SessionInputLocation,

@@ -24,8 +24,8 @@ export interface SessionCheckpoint {
   readonly snapshot: WorkingSnapshot | undefined;
   /**
    * A part made from an output that may no longer be used goes, and what it stood for is read from the recorded turns again. The other
-   * parts stay. With none left, or where it cannot be told what a part stood for, everything is. A title line only loses its title,
-   * and the page on where things stand stood for no rows: it goes by itself.
+   * parts stay. With none left, or where it cannot be told what a part stood for, everything is. One told short only loses its
+   * title and those lines, and the page on where things stand stood for no rows: it goes by itself.
    */
   forget(usable: (source: string) => boolean): void;
   replace(
@@ -65,10 +65,10 @@ function inEntries(reach: RunReach, entries: Entries): RunReach | undefined {
 }
 
 /** The conversation as it was recorded, for summaries that are written from it. The last turn has no state while it is still going on. `textOf`: see `ledgerRows`. */
-export function recordedConversation(turns: readonly (Omit<HistoryTurn, "state"> & { readonly state?: string })[], textOf?: Parameters<typeof ledgerRows>[2]): RecordedConversation {
+export function recordedConversation(turns: readonly (Omit<HistoryTurn, "state"> & { readonly state?: string })[], textOf?: Parameters<typeof ledgerRows>[2], before = 0): RecordedConversation {
   const runs = turns.map(turn => turn.runRef.id), last = turns.at(-1), running = last !== undefined && last.state === undefined;
   return {
-    runs,
+    runs, before,
     rows: ledgerRows(turns.map(turn => ({ ...turn, state: turn.state ?? "running" })), running, textOf),
     spotOf({ runId, through }) {
       const run = runId === undefined ? running ? runs.length - 1 : -1 : runs.indexOf(runId);

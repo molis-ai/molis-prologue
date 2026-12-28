@@ -509,16 +509,16 @@ describe("放不下时一档一档收", () => {
   const history = [...openingToHistory([earlier, task]), ...step(1, "a".repeat(4_000)), ...step(2, "b".repeat(4_000), { unknownOutcome: true }), ...step(3, "c".repeat(9_000))];
   const release = (limit: number) => releaseHistory({ history, fits: fit(limit), windowTokens: 100_000, keepTailRatio: 0 })?.history;
 
-  it("各段只写一次：差一点就先从最早的收成一行，标题和要点都在；还不够就拿掉旧步骤、各段不动；再不够才收各段和行，原话最后才动", () => {
-    const part = (n: number) => { const snapshot = projectSnapshotPart({ kind: "segment", rounds: [n, n], entry: `r${n}:0..r${n}:end`, title: `Title ${n}`, text: `Point ${n}.\n${"rest ".repeat(200)}` });
+  it("各段只写一次：差一点就先从最早的收成几行；还不够就拿掉旧步骤、各段不动；再不够才收各段和那几行，原话最后才动", () => {
+    const part = (n: number) => { const snapshot = projectSnapshotPart({ kind: "segment", rounds: [n, n], entry: `r${n}:0..r${n}:end`, title: `Title ${n}`, text: `Point ${n}.\nWay ${n} failed.\n\n${"rest ".repeat(200)}` });
       return { kind: "text" as const, role: "user" as const, text: snapshotText(snapshot.part), source: "cross-session" as const, sent: true as const, origin: "compaction", snapshot, place: { runId: `r${n}`, through: "end" as const } }; };
     const seen = (rows: readonly AgentHistoryRecord[]) => rows.map((row) => row.snapshot?.visible ?? row.text), size = (rows: readonly AgentHistoryRecord[]) => seen(rows).reduce((sum, text) => sum + text.length, 0);
     const parted = [...openingToHistory([earlier]), part(1), part(2), part(3), ...openingToHistory([task]), ...step(1, "a".repeat(6_000), { rereadable: true }), ...step(2, "b".repeat(2_000))];
     const release = (short: number) => seen(releaseHistory({ history: parted, fits: (rows) => size(rows) <= size(parted) - short, windowTokens: 100_000, keepTailRatio: 0 })!.history).join("\n");
-    const full = (text: string) => [1, 2, 3].filter((n) => new RegExp(`Point ${n}\\.\\\\n(?:rest ){200}`, "u").test(text));
+    const full = (text: string) => [1, 2, 3].filter((n) => new RegExp(`Way ${n} failed\\.\\\\n\\\\n(?:rest ){200}`, "u").test(text));
     const little = release(500), more = release(4_500), most = release(8_400);
     expect([full(little), full(more), full(most)]).toEqual([[2, 3], [1, 2, 3], []]);
-    expect(little).toContain("round 1: Title 1 — Point 1.");
+    expect(little).toContain("round 1: Title 1 (entry r1):\\n  Point 1.\\n  Way 1 failed.");
     expect([little, more, most].map((text) => text.includes("aaaa"))).toEqual([true, false, false]);
     for (const text of [little, more, most]) expect(text).toContain(earlier.text);
   });

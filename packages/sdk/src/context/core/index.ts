@@ -90,13 +90,14 @@ export {
   type ConversationHistorySource,
 } from "./conversation.js";
 export { DEFAULT_SEGMENT_LIMITS, type SegmentLimits } from "./segment-limits.js";
-export { withoutTitle, type StretchLabel, type StretchTitle } from "./stretch-text.js";
+export { entryOf, roundEntry, withoutTitle, type StretchLabel, type StretchTitle } from "./stretch-text.js";
 export {
   clipWords,
   compareSpots,
   shorterTitles,
   follows,
   beginningOf,
+  briefOf,
   mainPointOf,
   hasToTell,
   ledgerRows,

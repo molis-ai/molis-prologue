@@ -139,7 +139,7 @@ export { collectRun, type RunCompletion } from "./collect-run.js";
 
 export { createSessionChildAccess } from "./child-access.js";
 
-export { readRecordedStretch, type RecordedRound, type RecordedStep } from "./stretch.js";
+export { readRecordedRound, type RecordedRound, type RecordedStep } from "./stretch.js";
 export { openSessionCheckpoint, recordedConversation, type SessionCheckpoint } from "./checkpoint.js";
 
 export { observeSessionObjective, type ObjectiveReader } from "./session.js";

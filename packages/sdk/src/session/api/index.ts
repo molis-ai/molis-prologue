@@ -3,7 +3,7 @@ export type { SessionPurgeReceipt } from "../core/purge.js";
 export { isTerminalEventType, isTerminalRunState } from "../core/run.js";
 export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "../core/input-receipts.js";
 export type { InputRef } from "../core/input-ref.js";
-export { readRecordedStretch, type RecordedRound, type RecordedStep } from "../core/stretch.js";
+export { readRecordedRound, type RecordedRound, type RecordedStep } from "../core/stretch.js";
 export type {
   InputQueueView,
   SessionInputLocation,

@@ -461,6 +461,8 @@ async function startAgentRunHere(
   const packContext = slotImpl<typeof assembleAgentContext>(scope.assembly, scope.input.slots, "context-pack") ?? assembleAgentContext;
   // An App's own pack may keep parts of the conversation from the model. Stretches are written from the ledger, which does not know of it.
   const inSegments = recipe.heldCompactor?.segments !== undefined && packContext === assembleAgentContext;
+  // Counted now, with the rest of the opening: a compaction does not fail over it.
+  const roundsBefore = conversation || !inSegments ? 0 : (await session.terminalRuns()).length;
   const checkpoint = !session.ephemeral && recipe.heldCompactor && readers
     ? await openSessionCheckpoint({
         store, sessionId: session.ref.id,
@@ -748,7 +750,7 @@ async function startAgentRunHere(
   const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
   const recorded: AgentLaunch["recorded"] = async running => {
     const turns = [...conversation?.turns ?? [], running];
-    return recordedConversation(turns, await textsTold(turns, resources, textLimits));
+    return recordedConversation(turns, await textsTold(turns, resources, textLimits), roundsBefore);
   };
   const context = Object.assign(tools, { thinking, told, recorded, ownPack: packContext !== assembleAgentContext, openingTold, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 

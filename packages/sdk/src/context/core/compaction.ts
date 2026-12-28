@@ -421,7 +421,7 @@ export type SnapshotPart =
   | { readonly kind: "excerpt"; readonly boundary?: string; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string }
   /** One stretch, written from its records. */
   | StretchLabel & { readonly kind: "segment"; readonly boundary?: string; readonly title: string; readonly text: string }
-  /** The earliest stretches, a line each. */
+  /** The earliest stretches, told short. */
   | { readonly kind: "titles"; readonly boundary?: string; readonly titles: readonly StretchTitle[] }
   /** Where things stand. It stands for no rows of its own: it goes and comes without anything being read again. */
   | { readonly kind: "page"; readonly boundary?: string; readonly text: string };
@@ -445,7 +445,7 @@ function isLabel<Raw extends { readonly rounds?: unknown; readonly entry?: unkno
   return typeof raw.entry === "string" && Array.isArray(raw.rounds) && raw.rounds.length === 2 && raw.rounds.every(one => Number.isSafeInteger(one) && one > 0);
 }
 function isStretchTitle(raw: StretchTitle | null): raw is StretchTitle {
-  return raw !== null && typeof raw === "object" && isLabel(raw) && (raw.title === undefined || typeof raw.title === "string") && (raw.point === undefined || typeof raw.point === "string") && (raw.of === undefined || Number.isSafeInteger(raw.of)) &&
+  return raw !== null && typeof raw === "object" && isLabel(raw) && [raw.title, raw.brief, raw.point].every(one => one === undefined || typeof one === "string") && (raw.of === undefined || Number.isSafeInteger(raw.of)) &&
     (raw.sources === undefined || (Array.isArray(raw.sources) && raw.sources.every(id => typeof id === "string")));
 }
 
