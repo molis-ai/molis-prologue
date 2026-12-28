@@ -5,12 +5,17 @@ import type { BackgroundRegistry } from "./background.js";
 import { boardAllows, type BoardAccess } from "./board-access.js";
 import { sessionTreeDescendants } from "./session-tree.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { RunBoard } from "./taskboard.js";
+import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
 import type { WaitSources } from "./waits.js";
 
 /** Dispatch and observation must agree on which open request belongs to this step. Approvals belong to their effects. */
 export function openQuestion(pendings: readonly Pending[]) {
   return pendings.filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+}
+
+/** A handover preserves the last attempt, but it no longer belongs to the current holder. */
+function stillHeld(step: TaskNode, attempt: NodeAttempt): boolean {
+  return step.assignee?.kind === "session" && step.assignee.id === attempt.session.id && step.generation === attempt.generation;
 }
 
 function directParent(boards: Pick<RunBoard, "get" | "attemptOf">, run: string) {
@@ -68,8 +73,9 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       if (step?.assignee?.kind !== "session") return undefined;
       const asked = openQuestion(effects.pendings.openOf(step.assignee.id));
       if (!asked) return;
-      // A helper may move after the wait was armed. Follow the run that opened the question, not the original node.
-      const run = asked.origin?.run;
+      // A manual observation follows the holder. A dispatcher's automatic wait follows the assigned work.
+      const attempt = step.attempts.at(-1), run = asked.origin?.run;
+      if (dispatcher && attempt && (!stillHeld(step, attempt) || attempt.run?.id !== run)) return;
       const child = dispatcher && run && subagentRegistry.linkForSession(step.assignee.id, run);
       const forPerson = child && child.parentSession.id === dispatcher && child.authority?.board.id === board
         && asked.purpose !== "information" && directParent(boards, child.run.id)?.session === child.session.id;
@@ -96,13 +102,13 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         // never an older holder. The hand-back event may precede the registry's generation update.
         const attempt = found?.attempts.at(-1);
         const child = attempt && subagentRegistry.linkForSession(attempt.session.id, attempt.run?.id);
-        // A child may open a descendant. Its exact session and run identify the attempt there, even though
-        // authority.node still names the step it was given. A reservation has not run yet.
-        const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
-          && !child.queued && child.unstartedRun !== child.run.id;
         const returned = child && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
           && child.authority?.board.id === board && child.authority.node === node
           && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
+        // A child may open a descendant. Its exact session and run identify the attempt there, even though
+        // authority.node still names the step it was given. A reservation has not run yet.
+        const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
+          && !child.queued && child.unstartedRun !== child.run.id && (returned || (found && stillHeld(found, attempt)));
         // The board may hand back a live cancellation before the registry settles.
         // Conversely recovery may know the outcome only from the exact child's report.
         const queued = returned && child.queued;

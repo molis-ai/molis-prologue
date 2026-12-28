@@ -117,6 +117,17 @@ describe("subagent-writeback", () => {
   /** 让写回那几步（投递 → 收下 → 落盘）跑完。 */
   const settleTick = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
 
+  // The run can end before the two writes land. A third entry must still fail the exact count.
+  async function reportAndNotice(session: Session) {
+    const inbox = sessionCommands(session);
+    let pending = await inbox.pendingInjections();
+    for (let tries = 0; tries < 80 && pending.length < 2; tries += 1) {
+      await settleTick();
+      pending = await inbox.pendingInjections();
+    }
+    return pending;
+  }
+
   async function waitUntil(check: () => boolean, ms = 4_000): Promise<void> {
     const started = Date.now();
     while (!check()) {
@@ -215,9 +226,8 @@ describe("subagent-writeback", () => {
         if (event.type === "subagent-ended") childEnded.resolve();
       });
       expect(await terminal(run)).toMatchObject({ type: "completed" });
-      await settleTick();
+      const injected = await reportAndNotice(session);
       expect(runtime.ledgerFailures).toEqual([]);
-      const injected = await sessionCommands(session).pendingInjections();
       // The report once, and — the step woken by the child it was never told of (结果回流) — the wait's word after it.
       expect(injected).toHaveLength(2);
       expect(injected[0]?.text).toContain("subagent completed: CHILD wrapped up early");
@@ -247,9 +257,8 @@ describe("subagent-writeback", () => {
       await waitUntil(() => child !== undefined && runtime.subagents.get(child)?.state === "completed");
       await waitUntil(() => bodies.length >= 2);
       // 进的是下一轮上下文，不是事件账。
-      await settleTick();
+      const injected = await reportAndNotice(session);
       expect(runtime.ledgerFailures).toEqual([]);
-      const injected = await sessionCommands(session).pendingInjections();
       // The report once, and — the step having waited on its background child (结果回流) — the wait's word after it.
       expect(injected).toHaveLength(2);
       expect(injected[0]?.text).toContain("subagent completed: CHILD finished later");
@@ -797,12 +806,10 @@ describe("subagent-writeback", () => {
       parentDone.resolve();
       await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "eligible");
       await waitUntil(() => runtime.subagents.get(yielded[0]!)?.state === "completed");
-      await settleTick();
+      await settleTick(); // Give an unsolicited continuation the same chance to start.
+      expect(await reportAndNotice(session)).toHaveLength(2);
       expect(runtime.ledgerFailures).toEqual([]);
       expect(bodies.filter((one) => one.who === "woken")).toHaveLength(0);
-      // The child's report and the wait's word, each once (they land off the run's path).
-      for (let tries = 0; tries < 80 && (await sessionCommands(session).pendingInjections()).length < 2; tries += 1) await settleTick();
-      expect(await sessionCommands(session).pendingInjections()).toHaveLength(2);
       const continuation = stepOf(runtime, at.collaboration).continuation!;
       // The App starts the continuation itself, under its request key; the report reaches that round once.
       const next = await runtime.startAgentRun({ session, collaboration: at.collaboration, rootRef, start: { ...start, messages: [{ role: "user", text: "go on" }] },
