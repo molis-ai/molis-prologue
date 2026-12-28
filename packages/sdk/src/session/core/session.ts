@@ -351,6 +351,7 @@ export interface SessionDeps {
   readonly purgeResources?: (ids: readonly string[], current: () => void) => Promise<void>;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
+  readonly isStopping?: () => boolean;
   /** Runtime excludes recovery while the initial record is being committed. */
   readonly canCarryInjection?: (session: string, envelope: string) => boolean;
   readonly acquireRunStart?: (sessionId: string) => () => void;
@@ -876,6 +877,7 @@ function makeSession(
         let canAct = () => false;
         const run = startRun({
           onActivity: check => { canAct = check; },
+          ...(deps.isStopping && { isStopping: deps.isStopping }),
           ...(drive === undefined && {
             onSingleDispatch: () => { dispatched = true; },
             modelRetry: deps.modelRetry?.(!!start.fallback?.length), modelAnswers: deps.modelAnswers,

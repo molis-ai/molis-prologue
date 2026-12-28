@@ -191,6 +191,7 @@ export interface Run {
 interface RunStartInput {
   /** Cancellation can precede the published terminal receipt. Keep this check internal. */
   readonly onActivity?: (canAct: () => boolean) => void;
+  readonly isStopping?: () => boolean;
   /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
   /** Bound only on a private one-shot Session, never supplied through startRun. */
   summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
@@ -365,7 +366,7 @@ export function startRun(input: RunStartInput): Run {
   let revealing = false;
   let state: RunState = "prepared";
   let handleId: string | undefined;
-  let cancelRequested = false;
+  let cancellation: "requested" | "shutdown" | undefined;
   let terminalPublished: Promise<void> | undefined;
   let progressTail = Promise.resolve();
   let progressWriting = false;
@@ -381,7 +382,7 @@ export function startRun(input: RunStartInput): Run {
   const cancelListeners = new Set<() => void>();
   const onCancelRequest = (listener: () => void): (() => void) => {
     cancelListeners.add(listener);
-    if (cancelRequested) {
+    if (cancellation) {
       listener();
     }
     return () => {
@@ -403,7 +404,7 @@ export function startRun(input: RunStartInput): Run {
         const event = inLedger ? buffer[published++] : liveOutput;
         if (!inLedger) {
           liveOutput = undefined;
-          if (cancelRequested || sealed) continue;
+          if (cancellation || sealed) continue;
         }
         if (event === undefined) {
           continue;
@@ -463,7 +464,7 @@ export function startRun(input: RunStartInput): Run {
               : createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "Run progress could not be saved during execution. Execution was stopped; only committed history is durable.");
             for (const pending of acknowledgements) pending.reject(progressFailure);
             acknowledgements.clear();
-            cancelRequested = true;
+            cancellation ??= "requested";
             for (const listener of [...cancelListeners]) listener();
             if (handleId !== undefined) void input.host.cancelModelNetwork({ id: handleId }).catch(() => undefined);
             if (!isTerminalRunState(state)) emit({ type: "failed", error: progressFailure });
@@ -497,7 +498,7 @@ export function startRun(input: RunStartInput): Run {
       return;
     }
     if (event.type === "command-progress" && event.phase === "running" && (event.bytes ?? 0) > 0) {
-      if (!cancelRequested) {
+      if (!cancellation) {
         liveOutput = eventSnapshot(event);
         reveal();
       }
@@ -505,6 +506,7 @@ export function startRun(input: RunStartInput): Run {
     }
     liveOutput = undefined;
     if (event.type === "tool-generation" && handleId !== undefined) event = { ...event, modelCallId: handleId };
+    if (event.type === "cancelled") event = cancellation === "shutdown" ? { type: "cancelled", reason: "shutdown" } : { type: "cancelled" };
     let terminal = false;
     if (isTerminalEventType(event.type)) {
       state = event.type;
@@ -589,7 +591,7 @@ export function startRun(input: RunStartInput): Run {
             while (progressWriting) await progressTail;
             if (progressFailure !== undefined) throw progressFailure;
           },
-          isCancelled: () => cancelRequested,
+          isCancelled: () => cancellation !== undefined,
           setHandleId: (id: string | undefined) => {
             handleId = id;
           },
@@ -609,7 +611,7 @@ export function startRun(input: RunStartInput): Run {
         return;
       }
       if (!isTerminalRunState(state)) {
-        if (cancelRequested) {
+        if (cancellation) {
           emit({ type: "cancelled" });
         } else {
           emit({
@@ -629,7 +631,7 @@ export function startRun(input: RunStartInput): Run {
       const result = await sendModelAttempts({
         start: input.start, primary: input.start, host: input.host, usage: input.usage,
         retry: input.modelRetry, answers: input.modelAnswers, now: () => input.host.readClock(), emit,
-        cancelled: () => cancelRequested || sealed,
+        cancelled: () => cancellation !== undefined || sealed,
         subscribe(wake) {
           sealListeners.add(wake);
           const unsubscribe = onCancelRequest(wake);
@@ -637,7 +639,7 @@ export function startRun(input: RunStartInput): Run {
         },
         setHandle(handle) {
           handleId = handle?.id;
-          if (handle && !cancelRequested && !sealed) state = "running";
+          if (handle && !cancellation && !sealed) state = "running";
         },
         prepare(target, send) {
           const primary = target === input.start;
@@ -688,7 +690,7 @@ export function startRun(input: RunStartInput): Run {
                 throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be a function.");
               }
               return () => {
-                if (cancelRequested || sealed) throw createPrologueError("CANCELLED", "The model call is no longer active.");
+                if (cancellation || sealed) throw createPrologueError("CANCELLED", "The model call is no longer active.");
                 const result: unknown = check?.();
                 if (result && typeof result === "object" && "then" in result) {
                   void Promise.resolve(result).catch(() => undefined);
@@ -702,7 +704,7 @@ export function startRun(input: RunStartInput): Run {
       });
       emit(result.terminal);
     } catch (error) {
-      emit(cancelRequested ? { type: "cancelled" } : { type: "failed", error: errorFromUnknown(error) });
+      emit(cancellation ? { type: "cancelled" } : { type: "failed", error: errorFromUnknown(error) });
     }
   })().catch(() => undefined);
 
@@ -714,7 +716,7 @@ export function startRun(input: RunStartInput): Run {
     await progressTail.catch(() => undefined);
   });
 
-  input.onActivity?.(() => !cancelRequested && !sealed && !isTerminalRunState(state));
+  input.onActivity?.(() => !cancellation && !sealed && !isTerminalRunState(state));
   const run: Run = {
     ref: input.runRef,
     get state() {
@@ -735,7 +737,9 @@ export function startRun(input: RunStartInput): Run {
         await terminalPublished?.catch(() => undefined);
         return;
       }
-      cancelRequested = true;
+      // Shutdown can reach a child through its parent before Runtime visits the child directly.
+      // Capture the first request here, never at terminal publication.
+      cancellation ??= input.isStopping?.() ? "shutdown" : "requested";
       // **先通知执行者**，再等它收口。等命令自己结束再杀，就是复现过的洞。
       for (const listener of [...cancelListeners]) {
         listener();

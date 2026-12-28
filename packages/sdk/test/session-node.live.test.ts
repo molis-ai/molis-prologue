@@ -673,6 +673,27 @@ describe("steer-receipts-node", () => {
     };
   }
 
+  for (const driver of ["session", "agent"] as const) {
+    it.each(["shutdown", "cancel", "cancel-then-shutdown", "shutdown-then-cancel"] as const)("only Runtime shutdown marks a cancelled attempt (%s, " + driver + ")", async mode => {
+      const f = await fixture();
+      const session = await f.runtime.sessions.create();
+      const run = driver === "session" ? await session.startRun(f.start)
+        : (await f.runtime.startAgentRun({ session, start: f.start, agent: { idempotencyKey: "close-live", toolNames: [] } })).run;
+      const seen: ModelEvent[] = [];
+      run.subscribe(event => seen.push(event));
+      await waitFor(() => seen.find(event => event.type === "text-delta"), "a live network response");
+      if (mode === "cancel") await run.cancel();
+      const stopped = mode === "cancel-then-shutdown" ? run.cancel() : undefined;
+      await Promise.all([stopped, f.runtime.shutdown(), mode === "shutdown-then-cancel" && run.cancel()]);
+      const expected = mode === "shutdown" || mode === "shutdown-then-cancel" ? { type: "cancelled", reason: "shutdown" } : { type: "cancelled" };
+      const reopened = await f.open();
+      const again = (await reopened.sessions.open(session.ref))!;
+      expect((await again.replay(run.ref)).filter(isTerminal)).toEqual([expected]);
+      expect(seen.filter(isTerminal)).toEqual([expected]);
+      expect(f.bodies).toHaveLength(1);
+    }, 30_000);
+  }
+
   describe("✅ 输入回执：真实 HTTP 流", () => {
     it("**补充有身份、撤回不入模、同键只算一次；读到点名的是真实那一次调用；重开 Runtime 后同一本账推出同样的回执**", async () => {
       const f = await fixture();

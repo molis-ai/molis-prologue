@@ -113,7 +113,7 @@ const payloads = {
   compacted: fields({ replaced: natural }, { usageRecorded: boolean, withoutSummary: oneOf(true) }),
   completed: fields({}, { stopReason: oneOf("end", "max-tokens", "tool-use", "refusal", "content-filter", "unknown"), yielded: list(ref("subagent")) }),
   failed: fields({ error }),
-  cancelled: fields({}),
+  cancelled: fields({}, { reason: oneOf("shutdown") }),
 } satisfies Record<ModelEvent["type"], Check>;
 
 /**
