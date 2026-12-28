@@ -1,8 +1,9 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import { isTerminalEventType, type TerminalRunState } from "../../session/core/index.js";
 
 /** 一次回放该落到哪一类终态。**分类**，不是逐字比对。 */
-export type TerminalClass = "completed" | "failed" | "cancelled";
+export type TerminalClass = TerminalRunState;
 
 export interface Fixture {
   readonly id: string;
@@ -42,14 +43,13 @@ export function assertFixtureUsable(fixture: Fixture): void {
   }
 }
 
+function terminalEvent(events: readonly ModelEvent[]) {
+  return events.find((event): event is Extract<ModelEvent, { type: TerminalClass }> => isTerminalEventType(event.type));
+}
+
 /** 把一串事件归到一类终态。没有终态事件就是**没跑完**，不是成功。 */
 export function classifyTerminal(events: readonly ModelEvent[]): TerminalClass | undefined {
-  for (const event of events) {
-    if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-      return event.type;
-    }
-  }
-  return undefined;
+  return terminalEvent(events)?.type;
 }
 
 export interface ReplayOutcome {
@@ -66,11 +66,9 @@ export interface ReplayOutcome {
  * 而「这类输入应该落到类型化失败」是稳定的。
  */
 export function checkReplay(fixture: Fixture, events: readonly ModelEvent[]): ReplayOutcome {
-  const terminal = classifyTerminal(events);
-  const failed = events.find((event) => event.type === "failed") as
-    | { readonly error?: { readonly code?: string } }
-    | undefined;
-  const code = failed?.error?.code;
+  const event = terminalEvent(events);
+  const terminal = event?.type;
+  const code = event?.type === "failed" ? event.error.code : undefined;
   const matched =
     terminal === fixture.expect && (fixture.expectCode === undefined || code === fixture.expectCode);
   return { fixtureId: fixture.id, terminal, code, matched };

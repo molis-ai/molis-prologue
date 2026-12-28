@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntime,
   createTermGuardrail,
+  classifyTerminal,
   isTerminalEventType,
   type Guardrail,
   type Runtime,
   type ModelEvent,
   type SlotInput,
 } from "../src/index.js";
+import { checkReplay } from "../src/experimental.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { DEFAULT_GUARDRAIL_TIMEOUT_MS } from "../src/agent/core/index.js";
 
@@ -121,6 +123,10 @@ describe("输入护栏", () => {
     expect(probe.prepareCount).toBeUndefined();
     // 终态是绊停，不是失败也不是完成。
     expect(run.state).toBe("tripped");
+    expect(classifyTerminal(seen)).toBe(run.state);
+    const fixture = { id: "input", origin: "synthetic", expect: "tripped", frames: [] } as const;
+    expect(checkReplay(fixture, seen)).toMatchObject({ terminal: "tripped", matched: true, code: undefined });
+    expect(checkReplay({ ...fixture, expect: "failed" }, seen).matched).toBe(false);
     expect(seen.some((one) => one.type === "completed" || one.type === "failed")).toBe(false);
     expect((await runtime.listOpenWork()).items.filter((item) => item.kind === "run")).toEqual([]);
   });
