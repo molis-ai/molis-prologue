@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ModelEvent } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { openSessionCheckpoint, projectConversationTurn, writtenBy } from "../src/session/core/index.js";
-import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart, toldRow } from "../src/context/core/index.js";
+import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart, toldRow, type RunReach } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
-import { compactionProjection, filterRunHistory, historyToWire, openingToHistory, recordsToSum, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
+import { compactionProjection, filterRunHistory, historyToWire, openingToHistory, partsIn, recordsToSum, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
 import { recordedOpening, withRunOpening } from "../src/agent/core/agent-context.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
+import { tellGoneSteps } from "../src/agent/core/thinking.js";
 
 type Turn = Parameters<typeof historyWithCheckpoint>[0][number];
 type Fact = Turn["entries"][number];
@@ -110,7 +111,7 @@ it("只由排队里的话开的一跑，附件挂在新来的话上，不挂到�
   expect(anchor([note], [{ role: "user", text: "NEW TASK", source: "user", preserve: true, attachHere: true }])).toEqual(["NEW TASK"]);
 });
 
-it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
+it("一份输出被收回后，它留下的那一行里也没有它了", async () => {
   const turns = [turn("a", [said("go"), call("run-command", "c1", { executable: "cat" }), result("run-command", "c1", "PRIVATE LINE", { outcome: "returned", observationIds: ["gone"] })])];
   const asWritten = { sameWriting: { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy: () => [{ text: "", reply: { callId: "m1", protocol: "p", model: "m" } }] } };
   expect(openingToHistory(recordedOpening(historyWithCheckpoint(turns, asWritten), historyWithCheckpoint(turns, asWritten))).map((row) => row.kind)).toContain("tool-result");
@@ -121,6 +122,52 @@ it("一份输出被收回后，它留下的那一行也跟着没了", async () =
     expect(JSON.stringify(history)).not.toContain("PRIVATE LINE");
     expect(JSON.stringify(reduceBefore({ history, cut: history.length, standsIn: [] }))).not.toContain("PRIVATE LINE");
   }
+});
+
+it("收回的是拿回来的内容，不是做过的事：那一行照样说跑了什么、怎么结束的，哪条路收起来都一样", async () => {
+  const lost = { work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } };
+  const end = { kind: "text", role: "user", text: "NEXT", source: "user", preserve: true } as const;
+  const lines = (rows: readonly { text: string; receipt?: string }[]) => rows.filter(isReceiptLine).map(row => JSON.parse(row.text.slice(row.text.indexOf("\n") + 1)) as Record<string, unknown>);
+  for (const failed of [false, true]) {
+    const live = [assistantToolsRecord("", [{ id: "c1", name: "read", input: {} }, { id: "c2", name: "write", input: { path: "a.ts" } }] as never),
+      { ...toolResultRecord({ callId: "c1", name: "read", text: "PRIVATE READ", rereadable: true }), observationIds: ["gone"] },
+      { ...toolResultRecord({ callId: "c2", name: "write", text: "PRIVATE LINE", rereadable: false, ...(failed && { failed }) }), observationIds: ["gone"] }];
+    const extra = { outcome: failed ? "failed" : "returned", observationIds: ["gone"] };
+    const turns = [turn("a", [call("read", "c1"), call("write", "c2", { path: "a.ts" }), result("read", "c1", "PRIVATE READ", { outcome: "returned", rereadable: true, observationIds: ["gone"] }), result("write", "c2", "PRIVATE LINE", extra)])];
+    const opened = (checkpoint: object) => openingToHistory(recordedOpening(historyWithCheckpoint(turns, checkpoint), historyWithCheckpoint(turns, checkpoint)));
+    const target = { protocol: "openai-compatible", endpoint: "http://x", model: "m" } as const, gone = live.map(row => row.kind === "assistant-tools" ? { ...row, nativeTarget: target } : row);
+    expect(tellGoneSteps(gone, target, { reasoningReplay: true } as never, "a")).toBe(true);
+    const seen: Record<string, unknown>[] = [];
+    for (const history of [gone, live, opened({}), opened(covered("a")), [...reduceBefore({ history: compactionProjection([...live, end]), cut: 3, standsIn: [] })]]) {
+      await refreshObservations(lost, history);
+      const left = reduceBefore({ history: compactionProjection([...history, end]), cut: history.length, standsIn: [] });
+      expect(JSON.stringify(left)).not.toContain("PRIVATE");
+      expect(left.some(row => row.kind !== "text")).toBe(false);
+      seen.push(...lines(left));
+    }
+    expect(seen).toHaveLength(5);
+    expect(seen[0]).toMatchObject({ name: "write", callId: "c2", input: '{"path":"a.ts"}', outcome: failed ? "failed" : "returned" });
+    for (const one of seen) expect(one).toEqual(seen[0]);
+  }
+});
+
+it("切点落在调用和工具跑着时插的那句话之间：从这一步摘的那一份不丢", () => {
+  const rows = openingToHistory([{ role: "user", text: "CALL", preserve: false, source: "context-data", toolRound: "r", cursor: { runId: "a", through: { entries: 1 } } }, { role: "user", text: "RESULT", preserve: false, source: "tool-result", toolRound: "r", cursor: { runId: "a", through: { entries: 2 } } },
+    { role: "user", text: "MEANWHILE", preserve: true, source: "user", toolRound: "r" }]);
+  const pick = { kind: "text", role: "user", text: "PICK" } as const;
+  const left = reduceBefore({ history: rows, cut: 3, standsIn: [], excerptsAt: index => index === 1 ? [pick] : [] });
+  expect(left.map(row => [row.text, row.place])).toEqual([["PICK", { runId: "a", through: { entries: 2 } }], ["MEANWHILE", undefined]]);
+});
+
+it("一步只剩一部分时当数据说，不写成调用加结果", () => {
+  const over = [turn("a", [said("go"), call("read", "c1"), call("read", "c2"), result("read", "c1", "x", { outcome: "returned", rereadable: true }), result("read", "c2", "y", { outcome: "returned", rereadable: true })])];
+  const sameWriting = { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy: () => [{ text: "", reply: { callId: "m1", protocol: "p", model: "m" } }] };
+  const kinds = (through?: number) => {
+    const rows = historyWithCheckpoint(over, { sameWriting, ...(through && { snapshot: { parts: [], covered: [{ runId: "a", through: { entries: through } }] } }) });
+    return openingToHistory(recordedOpening(rows, rows)).map(row => row.kind);
+  };
+  expect(kinds().filter(kind => kind !== "text")).toEqual(["assistant-tools", "tool-result", "tool-result"]);
+  for (const through of [2, 3, 4]) expect(new Set(kinds(through))).toEqual(new Set(["text"]));
 });
 
 it("长结果换成引用后留给摘要的那一小段：不带后面的提醒，不送上线，来源收回时跟着没了", async () => {
@@ -203,6 +250,217 @@ it("跑着的时候按结果数和写下它的那次调用记到哪里，读账�
   expect(await reaches({ results: 1, reply: "m3" })).toEqual([{ entries: 6 }]);
   expect(await reaches({ results: 1, reply: "nobody" })).toEqual([{ entries: 5 }]);
   expect(await reaches({ results: 0, reply: "nobody" })).toEqual([]);
+});
+
+describe("存下的每份摘要各有位置和来源", () => {
+  const matter = (id: string): Turn => turn(id, [said(`ask ${id}`), call("read", `c-${id}`, { path: `${id}.ts` }), result("read", `c-${id}`, `raw ${id}`, { outcome: "returned", rereadable: true }), { kind: "assistant", text: `reply ${id}` }]);
+  const turns = ["a", "b", "c", "d"].map(matter);
+  const part = (text: string, runId: string | undefined, sources: readonly string[] = [], through: RunReach = "end") =>
+    ({ part: { kind: "summary" as const, text }, ...(runId && { place: { runId, through } }), sources });
+  type Next = Parameters<Awaited<ReturnType<typeof openSessionCheckpoint>>["replace"]>[2];
+  async function saved(next: Partial<Next>, over: readonly Turn[] = turns) {
+    const rows = new Map<string, { version: number; metadata: Record<string, unknown>; body?: Uint8Array }>(over.map(({ runRef: { id } }) => [`run/s.${id}`, { version: 1, metadata: { sessionId: "s", runId: id, state: "completed", through: 9 } }]));
+    const at = ({ kind, id }: { kind: string; id: string }) => `${kind}/${id}`;
+    const store = {
+      get: (key: { kind: string; id: string }) => Promise.resolve([...rows].find(([name]) => name === at(key) || (key.kind !== "compaction-checkpoint" && name.endsWith(key.id)))?.[1]),
+      readSecure: (key: { kind: string; id: string }) => Promise.resolve(rows.get(at(key))!.body!.slice()),
+      commit: ({ kind, id, metadata, secureBody }: { kind: string; id: string; metadata: Record<string, unknown>; secureBody: Uint8Array }) => {
+        rows.set(at({ kind, id }), { version: 1, metadata, body: secureBody.slice() });
+        return Promise.resolve({ version: 1 });
+      },
+    } as unknown as Parameters<typeof openSessionCheckpoint>[0]["store"];
+    const open = () => openSessionCheckpoint({ store, sessionId: "s", binding: "b", turns: over, contested: "replace" });
+    const save = async (into: Awaited<ReturnType<typeof open>>, what: Partial<Next>) => into.replace(over.at(-1)!.runRef.id, 1, { volatile: false, parts: [], covered: [], ...what }, () => undefined);
+    await save(await open(), next);
+    return { open, save, rewrite: (body: string) => rows.set("compaction-checkpoint/s", { ...rows.get("compaction-checkpoint/s")!, body: new TextEncoder().encode(body) }),
+      body: () => new TextDecoder().decode(rows.get("compaction-checkpoint/s")!.body) };
+  }
+  /** What a later Run reads, each row by its first words. */
+  const reads = (checkpoint: Awaited<ReturnType<typeof openSessionCheckpoint>>, over: readonly Turn[] = turns): string[] =>
+    historyWithCheckpoint(over, { snapshot: checkpoint.snapshot }).filter(row => !row.text.includes("run-terminal"))
+      .map(row => /SUMMARY-\w+|earlier-content-released|ask \w+|raw \w+|reply \w+|"tool-call"/u.exec(row.text)![0]);
+  const whole = (id: string) => [`ask ${id}`, '"tool-call"', `raw ${id}`, `reply ${id}`];
+  const three = { parts: [part("SUMMARY-a", "a", ["x"]), part("SUMMARY-b", "b", ["y"]), part("SUMMARY-c", "c", ["x", "z"])], covered: ["a", "b", "c"].map(runId => ({ runId, through: "end" as const })) };
+
+  it("重开后各回各的位置：站在它替下的最后一行后面", async () => {
+    const { open } = await saved(three);
+    const checkpoint = await open();
+    checkpoint.forget(() => true);
+    expect(reads(checkpoint)).toEqual(["ask a", "SUMMARY-a", "ask b", "SUMMARY-b", "ask c", "SUMMARY-c", ...whole("d")]);
+    expect(historyWithCheckpoint(turns, { snapshot: checkpoint.snapshot }).filter(row => row.snapshot).map(row => [row.place?.runId, row.observationIds])).toEqual([["a", ["x"]], ["b", ["y"]], ["c", ["x", "z"]]]);
+  });
+
+  it("收回一份来源，只有用到它的那几份作废，各自盖住的那一段照原始记录读回来", async () => {
+    const { open } = await saved(three);
+    const after = async (gone: string) => { const checkpoint = await open(); checkpoint.forget(id => id !== gone); return reads(checkpoint); };
+    expect(await after("y")).toEqual(["ask a", "SUMMARY-a", ...whole("b"), "ask c", "SUMMARY-c", ...whole("d")]);
+    expect(await after("z")).toEqual(["ask a", "SUMMARY-a", "ask b", "SUMMARY-b", ...whole("c"), ...whole("d")]);
+    expect(await after("x")).toEqual([...whole("a"), "ask b", "SUMMARY-b", ...whole("c"), ...whole("d")]);
+    const none = await open();
+    none.forget(() => false);
+    expect(none.snapshot).toBeUndefined();
+    expect(reads(none)).toEqual(turns.flatMap(one => whole(one.runRef.id)));
+  });
+
+  it("一轮里分成两段：前一段作废只读回前一段，后一段作废只读回后一段", async () => {
+    const long = [turn("a", [...matter("a").entries, ...matter("b").entries]), matter("d")];
+    const { open } = await saved({ parts: [part("SUMMARY-a", "a", ["x"], { entries: 4 }), part("SUMMARY-b", "a", ["y"])], covered: [{ runId: "a", through: "end" }] }, long);
+    const after = async (gone: string) => { const checkpoint = await open(); checkpoint.forget(id => id !== gone); return reads(checkpoint, long); };
+    expect(await after("none")).toEqual(["ask a", "SUMMARY-a", "ask b", "SUMMARY-b", ...whole("d")]);
+    expect(await after("x")).toEqual([...whole("a"), "ask b", "SUMMARY-b", ...whole("d")]);
+    expect(await after("y")).toEqual(["ask a", "SUMMARY-a", ...whole("b"), ...whole("d")]);
+  });
+
+  it("最后一份作废以后再压，压到哪里算哪里：没压到的那几行不会跟着不见", async () => {
+    const { open, save } = await saved(three);
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "z");
+    // This compaction ends inside what came back: the reply of `c` is still word for word in its tail.
+    await save(checkpoint, { parts: [part("SUMMARY-new", "c", [], { entries: 3 })], covered: [{ runId: "c", through: { entries: 3 } }] });
+    expect(reads(await open())).toEqual(["ask a", "ask b", "ask c", "SUMMARY-new", "reply c", ...whole("d")]);
+  });
+
+  it("中间一份作废以后再压，新的一份盖过它，不留空档", async () => {
+    const { open, save } = await saved(three);
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "y");
+    await save(checkpoint, { parts: [part("SUMMARY-new", "c")], covered: [{ runId: "b", through: "end" }] });
+    expect(reads(await open())).toEqual(["ask a", "ask b", "ask c", "SUMMARY-new", ...whole("d")]);
+  });
+
+  it("中间一份作废以后放不下、只丢了一部分：没丢到的那几行存下以后还在，再压过去才盖上", async () => {
+    const { open, save } = await saved(three);
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "y");
+    const left = [three.parts[0]!, three.parts[2]!];
+    await save(checkpoint, { released: true, parts: left, covered: [{ runId: "b", through: { entries: 2 } }, { runId: "b", through: { entries: 3 } }] });
+    const again = await open();
+    expect(reads(again)).toEqual(["ask a", "SUMMARY-a", "ask b", "reply b", "ask c", "SUMMARY-c", "earlier-content-released", ...whole("d")]);
+    await save(again, { parts: left, covered: [{ runId: "b", through: "end" }] });
+    expect(reads(await open())).toEqual(["ask a", "SUMMARY-a", "ask b", "ask c", "SUMMARY-c", ...whole("d")]);
+  });
+
+  it("说不出位置的一份作废，就整份从原始记录读；不作废照用，排在盖住的那一段最后", async () => {
+    const { open } = await saved({ parts: [part("SUMMARY-a", undefined, ["x"]), part("SUMMARY-b", "b", ["y"])], covered: three.covered.slice(0, 2) });
+    expect(reads(await open())).toEqual(["ask a", "ask b", "SUMMARY-a", "SUMMARY-b", ...whole("c"), ...whole("d")]);
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "y");
+    expect(checkpoint.snapshot).toBeUndefined();
+  });
+
+  it("先后收回两份，前一次放回来的那一段还在", async () => {
+    const { open, save } = await saved({ parts: ["a", "b", "c", "d"].map(id => part(`SUMMARY-${id}`, id, [id])), covered: ["a", "b", "c", "d"].map(runId => ({ runId, through: "end" as const })) });
+    const once = await open();
+    once.forget(id => id !== "b");
+    const left = once.snapshot!.parts.map(({ part: kept, place, sources }) => ({ part: kept, ...(place && { place }), ...(sources && { sources }) }));
+    // Only the call and its result are taken again: the reply of `b` stays open in what is saved.
+    await save(once, { released: true, parts: left, covered: [{ runId: "b", through: { entries: 3 } }] });
+    const twice = await open();
+    twice.forget(id => id !== "d");
+    expect(reads(twice)).toEqual(["ask a", "SUMMARY-a", "ask b", "reply b", "ask c", "SUMMARY-c", "earlier-content-released", ...whole("d")]);
+  });
+
+  it("同一轮里先后放回两段：前一段没压到的几行，和后一段一起在", async () => {
+    const long = [turn("a", ["a", "b", "c"].flatMap(id => matter(id).entries)), matter("d")];
+    const first = part("SUMMARY-a", "a", ["x"], { entries: 4 }), last = part("SUMMARY-c", "a", ["z"]);
+    const { open, save } = await saved({ parts: [first, part("SUMMARY-b", "a", ["y"], { entries: 8 }), last], covered: [{ runId: "a", through: "end" }] }, long);
+    const once = await open();
+    once.forget(id => id !== "y");
+    expect(reads(once, long)).toEqual(["ask a", "SUMMARY-a", ...whole("b"), "ask c", "SUMMARY-c", ...whole("d")]);
+    // The row at 8 stays, and a middle part keeps the last one's stretch apart from it.
+    await save(once, { parts: [first, part("SUMMARY-b2", "a", ["y"], { entries: 8 }), last], covered: [{ runId: "a", through: { entries: 7 } }] });
+    const twice = await open();
+    twice.forget(id => id !== "z");
+    expect(reads(twice, long)).toEqual(["ask a", "SUMMARY-a", "ask b", "SUMMARY-b2", "reply b", ...whole("c"), ...whole("d")]);
+  });
+
+  it("站在同一处的几份替下的是同一步：一份作废，那一步读回来，另一份照用", async () => {
+    const { open } = await saved({ parts: [part("SUMMARY-a", "a"), part("SUMMARY-b", "b", ["x"], { entries: 3 }), part("SUMMARY-c", "b", ["y"], { entries: 3 })], covered: [{ runId: "a", through: "end" }, { runId: "b", through: { entries: 3 } }] });
+    for (const [gone, stays] of [["x", "SUMMARY-c"], ["y", "SUMMARY-b"]]) {
+      const checkpoint = await open();
+      checkpoint.forget(id => id !== gone);
+      const [first, summary, ...rest] = reads(checkpoint);
+      expect([first, summary]).toEqual(["ask a", "SUMMARY-a"]);
+      expect(rest.filter(row => row !== stays)).toEqual([...whole("b"), ...whole("c"), ...whole("d")]);
+      expect(rest).toContain(stays);
+    }
+  });
+
+  it("最前面那一步整个读回来：从它摘的另一份排在它后面，不跑到第一句话前面", async () => {
+    const over = [turn("a", [...matter("a").entries, ...matter("b").entries]), matter("c")];
+    const pair = (through: RunReach) => [part("SUMMARY-x", "a", ["x"], through), part("SUMMARY-y", "a", ["y"], through)];
+    for (const [covers, parts, expected] of [
+      [{ entries: 4 }, pair({ entries: 4 }), [...whole("a"), ...whole("b"), ...whole("c")]],
+      ["end", [...pair({ entries: 4 }), part("SUMMARY-b", "a")], [...whole("a"), "SUMMARY-y", "ask b", "SUMMARY-b", ...whole("c")]],
+      ["end", [part("SUMMARY-a", "a", [], { entries: 4 }), ...pair("end")], ["ask a", "SUMMARY-a", ...whole("b"), "SUMMARY-y", ...whole("c")]],
+    ] as const) {
+      const checkpoint = await (await saved({ parts, covered: [{ runId: "a", through: covers }] }, over)).open();
+      checkpoint.forget(id => id !== "x");
+      expect(reads(checkpoint, over)).toEqual(expected);
+    }
+    // The first Run as a whole, with a later one still covered.
+    const checkpoint = await (await saved({ parts: [...pair("end"), part("SUMMARY-b", "b")], covered: three.covered.slice(0, 2) })).open();
+    checkpoint.forget(id => id !== "x");
+    expect(reads(checkpoint)).toEqual([...whole("a"), "SUMMARY-y", "ask b", "SUMMARY-b", ...whole("c"), ...whole("d")]);
+  });
+
+  it("位置前后颠倒，说不清各自替下了哪一段：作废一份就整份从原始记录读", async () => {
+    const { open } = await saved({ ...three, parts: [three.parts[1]!, three.parts[0]!, three.parts[2]!] });
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "y");
+    expect(checkpoint.snapshot).toBeUndefined();
+  });
+
+  it("开场说过的资料跟着那一段一起回来", async () => {
+    const item = { kind: "text", name: "brief", resource: "r1", revision: 1, as: "original" } as const;
+    const over = [turn("a", [{ kind: "told", items: [item] } as Fact, ...matter("a").entries]), matter("b"), matter("d")];
+    const { open } = await saved({ parts: [part("SUMMARY-a", "a", ["x"]), part("SUMMARY-b", "b", ["y"])], covered: three.covered.slice(0, 2) }, over);
+    const checkpoint = await open();
+    const rows = () => historyWithCheckpoint(over, { snapshot: checkpoint.snapshot, told: () => [{ text: "THE BRIEF", origin: "t", source: "context-data", told: { name: "text:brief", telling: item } }] }).map(row => row.text);
+    expect(rows()).not.toContain("THE BRIEF");
+    checkpoint.forget(id => id !== "x");
+    expect(checkpoint.snapshot!.parts).toHaveLength(1);
+    expect(rows()).toContain("THE BRIEF");
+  });
+
+  it("旧的一版跟着那一段回来，新的一版才跟着回来；旧的已经收回，就不带新的", async () => {
+    const item = (resource: string) => ({ kind: "text", name: "goal", resource, revision: 1, as: "original" }) as const, old = item("r1"), now = item("r2");
+    const over = [turn("a", [{ kind: "told", items: [old] } as Fact, ...matter("a").entries]), turn("b", [{ kind: "told", items: [now] } as Fact, ...matter("b").entries]), matter("d")];
+    const { open } = await saved({ parts: [part("SUMMARY-a", "a", ["x"]), part("SUMMARY-b", "b", ["y"])], covered: three.covered.slice(0, 2) }, over);
+    const checkpoint = await open();
+    checkpoint.forget(id => id !== "x");
+    const goals = (withdrawn: boolean) => historyWithCheckpoint(over, { snapshot: checkpoint.snapshot, told: one => one.kind !== "text" || (withdrawn && one.resource === "r1") ? [] :
+      [{ text: `GOAL ${one.resource}`, origin: "t", source: "context-data", told: { name: "text:goal", telling: one } }] }).map(row => row.text).filter(text => text.startsWith("GOAL"));
+    expect(goals(false)).toEqual(["GOAL r1", "GOAL r2"]);
+    expect(goals(true)).toEqual([]);
+  });
+
+  it("位置或来源写坏了，整份不用", async () => {
+    const { open, body, rewrite } = await saved(three);
+    const good = JSON.parse(body()) as { stands: Record<string, unknown>[] };
+    for (const broken of [{ place: { runId: "nobody", through: "end" } }, { place: { runId: "a", through: { entries: 99 } } }, { sources: ["x", 1] }]) {
+      rewrite(JSON.stringify({ ...good, stands: [{ ...good.stands[0], ...broken }, ...good.stands.slice(1)] }));
+      expect((await open()).snapshot).toBeUndefined();
+    }
+    rewrite(JSON.stringify({ ...good, covered: [{ runId: "a", through: "end", open: [{ through: { entries: 99 } }] }] }));
+    expect((await open()).snapshot).toBeUndefined();
+    const { stands, ...rest } = good;
+    rewrite(JSON.stringify({ ...rest, parts: stands.map(one => one.part), sources: ["x"] }));
+    expect((await open()).snapshot).toBeUndefined();
+  });
+
+  it("压的时候就记下位置；放不下丢旧内容时，以前的摘要不挪窝", () => {
+    const history = openingToHistory(recordedOpening(historyWithCheckpoint(turns, {}), historyWithCheckpoint(turns, {})));
+    const cut = history.findIndex(record => record.text.includes("ask c"));
+    const summary = { kind: "text", role: "user", text: "SUMMARY", source: "cross-session", snapshot: projectSnapshotPart({ kind: "summary", text: "SUMMARY" }) } as const;
+    const once = reduceBefore({ history, cut, standsIn: [summary] });
+    expect(once.find(record => record.snapshot)!.place).toEqual({ runId: "b", through: "end" });
+    const released = releaseHistory({ history: once, fits: () => true, windowTokens: 40 })!.history;
+    const order = released.flatMap(record => record.snapshot ? ["summary"] : record.released ? ["note"] : record.source === "user" ? [record.text] : []);
+    expect(order.slice(0, 4)).toEqual(["ask a", "ask b", "summary", "ask c"]);
+    expect(order).toContain("note");
+    expect(partsIn(released)).toEqual([{ part: expect.objectContaining({ text: "SUMMARY" }), place: { runId: "b", through: "end" } }]);
+  });
 });
 
 it("行数太多时最早的合成一条数目，一次退一批", () => {

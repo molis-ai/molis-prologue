@@ -523,7 +523,7 @@ async function startAgentRunHere(
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
-  // 存下的那一份要么整份用，要么整份不用：来源有一样这一跑不能用了，就从原始记录开。工具面定了才判得出。
+  // 存下的每份摘要各有来源：有一样这一跑不能用了，那一份就不用，它盖住的那一段从原始记录读。工具面定了才判得出。
   const offered = new Set(tools.splitSpecs().all.map(tool => tool.name));
   const told = openingsTold(conversation?.turns ?? [], resources);
   const { usable, mayShow } = observationsUsable(scope, tools, runCells.character.ref.id, told, offered);
@@ -891,7 +891,7 @@ function observationsUsable(
 }
 
 function forgetUnusable(checkpoint: AgentLaunch["checkpoint"], usable: UsableObservation, nowMs: number): void {
-  if (checkpoint?.snapshot?.sources?.some(id => !usable(id, nowMs))) checkpoint.forget();
+  checkpoint?.forget(id => usable(id, nowMs));
 }
 
 function openHistory(

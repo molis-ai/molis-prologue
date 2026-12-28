@@ -146,9 +146,9 @@ function asData(step: readonly AgentHistoryRecord[], origin: string): AgentHisto
   const toolRound = `step:${step[0]!.reply ?? ""}:${JSON.stringify(step[1]?.cursor?.through ?? "")}`;
   const kept = compactionProjection(step);
   return step.flatMap((record, at): AgentHistoryRecord[] => {
-    const { whole, settled, receipt, standing } = kept[at]!;
+    const { whole, settled, receipt, receiptWithdrawn, standing } = kept[at]!;
     const row = { kind: "text" as const, role: "user" as const, toolRound, ...((whole || settled) && { preserve: true }),
-      ...(settled && { settled }), ...(receipt !== undefined && { receipt }), ...(standing && { standing }), ...(record.sent && { sent: record.sent }) };
+      ...(settled && { settled }), ...(receipt !== undefined && { receipt }), ...(receiptWithdrawn !== undefined && { receiptWithdrawn }), ...(standing && { standing }), ...(record.sent && { sent: record.sent }) };
     if (record.kind === "assistant-tools") {
       return [...(record.text ? [{ kind: "text" as const, role: "assistant" as const, text: record.text, source: "assistant" as const, ...(record.sent && { sent: record.sent }) }] : []),
         ...record.calls.map(call => ({ ...row, source: "context-data" as const, toolCall: true as const,

@@ -5,7 +5,7 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
-import { TAKEN_BACK_RESULT, type ContextMemoryReference } from "../../context/core/index.js";
+import { isReceiptLine, TAKEN_BACK_RESULT, WITHDRAWN_OUTPUT, type ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, shownExcerpt, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
@@ -155,19 +155,18 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     }
     changed = true;
     // A summary goes with what it was made from. The stretch it stood for is gone too, and is said to be.
-    if (record.snapshot) { history[kept++] = releasedNote(); continue; }
+    if (record.snapshot) { history[kept++] = releasedNote(record.place); continue; }
     if (record.told) continue;
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
     const { resourceRef: _gone, ...standing } = record;
     if (lost === "content") {
       const { skillAccess: _access, observationIds: _sources, origin: _origin, ...rest } = standing;
-      // The line a finished step would leave quotes the same output: it goes with it.
-      const { reminderStart: _offset, [dispatchReceipt]: _receipt, [shownExcerpt]: _excerpt, receipt: _line, settled: _settled, ...withdrawn } = rest;
-      // The call did what it did. Only what it read is gone.
+      const { reminderStart: _offset, [dispatchReceipt]: _receipt, [shownExcerpt]: _excerpt, receipt: _line, receiptWithdrawn: receipt, ...withdrawn } = rest;
+      // The call did what it did, and its step stays one step. Only what it read is gone, from the line that step would leave too.
       const takenBack = _sources?.some(id => sourceName.isResource(id) && !input.work.canUseObservation!(id, wallTimeMs));
-      history[kept++] = { ...withdrawn, text: takenBack ? TAKEN_BACK_RESULT
-        : "[The full observation is no longer available.]", ...(!takenBack && { failed: true as const }), preserve: true };
+      history[kept++] = { ...withdrawn, ...(receipt !== undefined && { receipt }),
+        text: receipt !== undefined && isReceiptLine(record) ? receipt : takenBack ? TAKEN_BACK_RESULT : WITHDRAWN_OUTPUT };
     } else {
       // Without its stored whole, what was given of it stays word for word, and goes on naming what it came from.
       history[kept++] = standing;
@@ -205,7 +204,7 @@ export async function refreshMemoryHistory(input: AgentLoopInput, history: Agent
   const kept = history.flatMap((one) => {
     if (one.memory === undefined || !one.memory.sources.some(matches)) return [one];
     changed = true;
-    return one.snapshot ? [releasedNote()] : [];
+    return one.snapshot ? [releasedNote(one.place)] : [];
   });
   history.splice(0, history.length, ...kept);
   input.run.emit({ type: "memory-recalled", method: "recall", segmentation: "given", injected: [], omitted: [],

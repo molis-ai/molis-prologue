@@ -29,6 +29,7 @@ import {
   RECEIPT_ORIGIN,
   toolCallFact,
   toolReceiptFact,
+  WITHDRAWN_OUTPUT,
   type HistoryWire,
   wrapHistoricalData,
   type ContextCompactionRecord,
@@ -36,7 +37,8 @@ import {
   type ContextCompactionSource,
   type ContextMemoryProjection,
   type MemoryMessageProjection,
-  type RunReach,
+  type HistoryPlace,
+  type PlacedPart,
   type TokenCounter,
   leftToLetters,
 } from "../../context/core/index.js";
@@ -87,7 +89,9 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly toolRound?: string;
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
-  readonly cursor?: { readonly runId?: string; readonly through: RunReach };
+  readonly cursor?: HistoryPlace;
+  /** Where what stands for taken rows stands: behind the last of them. */
+  readonly place?: HistoryPlace;
   /** Told at an opening, to stay there. Withdrawn, it goes without a trace: nothing answers to it on the wire. */
   readonly told?: { readonly name: string; readonly runId?: string };
   /** Run-local. Skill data is never carried into another Run by replay. */
@@ -107,6 +111,8 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly whole?: true;
   /** 这条结果收起后留下的那一行。正文就是它的，已经是收起后的样子。 */
   readonly receipt?: string;
+  /** 来源不能再用时换成这一行：做过什么照说，拿回来的一个字不提。没带着它，那时就一行都不留。 */
+  readonly receiptWithdrawn?: string;
   readonly standing?: true;
   /** 送给模型过。没送过的它还没看过：压缩不越过它。跟着记录走，历史中途少了行也不会数错。 */
   readonly sent?: true;
@@ -145,9 +151,12 @@ export type AgentOpeningMessage = {
   readonly toolRound?: string;
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
-  readonly cursor?: { readonly runId?: string; readonly through: RunReach };
+  readonly cursor?: HistoryPlace;
+  /** Where a part of an earlier snapshot stands. */
+  readonly place?: HistoryPlace;
   readonly settled?: true;
   readonly receipt?: string;
+  readonly receiptWithdrawn?: string;
   readonly standing?: true;
   readonly released?: true;
   readonly nudge?: true;
@@ -228,11 +237,13 @@ export function openingToHistory(
       ...(message.skillAccess && { skillAccess: message.skillAccess }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(message.cursor && { cursor: message.cursor }),
+      ...(message.place && { place: message.place }),
       ...(message.told && { told: message.told }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
       ...(message.settled && { settled: true as const }),
       ...(message.receipt !== undefined && { receipt: message.receipt }),
+      ...(message.receiptWithdrawn !== undefined && { receiptWithdrawn: message.receiptWithdrawn }),
       ...(message.standing && { standing: true as const }),
       ...(message.released && { released: true as const }),
       ...(message.nudge && { nudge: true as const }),
@@ -588,11 +599,12 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       if (whole) { view[i] = { ...record, whole: true }; continue; }
       const referenced = i < wholeFrom && record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
       const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)), [givenOnce]: undefined } : record;
-      view[i] = !lasting ? shown : { ...shown, settled: true,
-        ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
-          ...(standingReceipt(record.name) && { standing: true as const }),
-          receipt: receiptLine(calls.calls.find(call => call.id === record.callId), record, record.skillAccess ? SKILL_USED
-            : record.observationIds?.some(isResourceSource) ? READ_FROM_ANOTHER : undefined) }) };
+      if (!lasting) { view[i] = shown; continue; }
+      if (record.kind !== "tool-result" || !(record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true))) { view[i] = { ...shown, settled: true }; continue; }
+      const call = calls.calls.find(one => one.id === record.callId);
+      const unquoted = record.skillAccess ? SKILL_USED : record.observationIds?.some(isResourceSource) ? READ_FROM_ANOTHER : undefined;
+      view[i] = { ...shown, settled: true, ...(standingReceipt(record.name) && { standing: true as const }), receipt: receiptLine(call, record, unquoted),
+        ...((record.observationIds?.length || record.skillAccess) && { receiptWithdrawn: receiptLine(call, record, unquoted ?? WITHDRAWN_OUTPUT) }) };
     }
   }
   return view;
@@ -604,19 +616,28 @@ export function coveredBy(before: readonly AgentHistoryRecord[], after: readonly
   return before.flatMap(record => record.cursor && !kept.has(record.cursor) ? [record.cursor] : []);
 }
 
-/** What is told at an opening goes by a name: the App's for a text, the id for a memory. The two never meet. */
-export const toldName = { text: (name: string): string => `text:${name}`, memory: (id: string): string => `memory:${id}` };
-
 /** What was told at an opening and is still here: a later Run finds it where it stood, though its Run is covered. */
 export function toldIn(history: readonly AgentHistoryRecord[]) {
   return history.flatMap(record => record.told ? [record.told] : []);
 }
 
-/** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. What its tool
- * read from (`readFrom`) is not quoted in the line, and takes nothing with it. */
+/** What stands in this history for rows that were taken, as it is saved: each with its own place and its own sources. */
+export function partsIn(history: readonly AgentHistoryRecord[]): readonly PlacedPart[] {
+  return history.flatMap(({ snapshot, place, observationIds }) => snapshot ? [{ part: snapshot.part, ...(place && { place }), ...(observationIds?.length && { sources: observationIds }) }] : []);
+}
+
+/** A summary was made from everything its writer was shown (`sources`). An excerpt repeats one row, and goes only with what that row came from. */
+export function madeFrom(history: readonly AgentHistoryRecord[], sources: readonly string[], skillAccess?: () => boolean): readonly AgentHistoryRecord[] {
+  return history.map(record => record.snapshot === undefined ? record
+    : { ...record, ...(record.snapshot.part.kind === "summary" && sources.length > 0 && { observationIds: sources }), ...(skillAccess && { skillAccess }) });
+}
+
+/** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one takes what the line quotes with it. What
+ * its tool read from (`readFrom`) is not quoted in the line, and takes nothing with it. */
 function reducedToReceipt(record: AgentHistoryRecord, receipt: string): AgentHistoryRecord {
   const observationIds = record.observationIds?.filter(id => !isResourceSource(id));
-  return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt, ...(record.standing && { standing: true as const }), ...(record.sent && { sent: true as const }),
+  return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt,
+    ...(record.receiptWithdrawn !== undefined && { receiptWithdrawn: record.receiptWithdrawn }), ...(record.standing && { standing: true as const }), ...(record.sent && { sent: true as const }),
     ...(record.origin === undefined ? {} : { origin: record.origin }),
     ...(record.cursor && { cursor: record.cursor }),
     ...(observationIds?.length && { observationIds }) };
@@ -627,8 +648,8 @@ function foldedReceipts(count: number): AgentHistoryRecord {
     text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: foldedReceiptsFact(count) }) };
 }
 
-export function releasedNote(): AgentHistoryRecord {
-  return { kind: "text", role: "user", source: "runtime", origin: "compaction", sent: true, released: true,
+export function releasedNote(place?: HistoryPlace): AgentHistoryRecord {
+  return { kind: "text", role: "user", source: "runtime", origin: "compaction", sent: true, released: true, ...(place && { place }),
     text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: RELEASED_NOTE }) };
 }
 
@@ -641,8 +662,9 @@ export function firstUnseen(history: readonly AgentHistoryRecord[]): number {
 
 /**
  * 切点之前收起来：人的话、固定资料、结局不明的那几步原样留，做完的写入和命令各留一行，其余拿掉，
- * `standsIn` 说拿掉的那些换成什么。替代的那几条紧跟在最后拿掉的那一行后面，前面那些行因此一直不动；下一跑按检查点重开时也排在那里
- * （`historyWithCheckpoint`）。
+ * `standsIn` 说拿掉的那些换成什么。替代的那几条紧跟在最后拿掉的那一行后面，前面那些行因此一直不动；这个位置记在它们身上
+ * （`place`），下一跑按检查点重开时也排在那里（`historyWithCheckpoint`）。从一步里摘出来的，排在这一步整个后面：一步的调用和结果
+ * 不能拆开，它替下的那一段也就从不在一步中间断开。`keepSnapshots`：以前的摘要留在它原来的位置。
  */
 export function reduceBefore(input: {
   readonly history: readonly AgentHistoryRecord[];
@@ -650,17 +672,31 @@ export function reduceBefore(input: {
   readonly standsIn: readonly AgentHistoryRecord[];
   readonly excerptsAt?: (index: number) => readonly AgentHistoryRecord[];
   readonly keepReceipts?: number;
+  readonly keepSnapshots?: true;
 }): readonly AgentHistoryRecord[] {
   const next: AgentHistoryRecord[] = [];
+  let place: HistoryPlace | undefined;
+  const picked: AgentHistoryRecord[] = [];
+  const goesOn = (index: number): boolean => {
+    const row = input.history[index]!, following = input.history[index + 1];
+    return following !== undefined && (following.kind === "tool-result" || (row.toolRound !== undefined && following.toolRound === row.toolRound));
+  };
+  const stand = (record: AgentHistoryRecord): AgentHistoryRecord => place ? { ...record, place } : record;
   let cut = input.cut;
   while (cut > 0 && (isProtected(input.history[cut - 1]!) || input.history[cut - 1]!.nudge)) cut -= 1;
   for (const [index, record] of input.history.slice(0, cut).entries()) {
     if (isProtected(record)) next.push(record);
-    else if (record.receipt !== undefined) next.push(reducedToReceipt(record, record.receipt));
-    next.push(...input.excerptsAt?.(index) ?? []);
+    else {
+      place = record.cursor ?? record.place ?? place;
+      if (record.receipt !== undefined) next.push(reducedToReceipt(record, record.receipt));
+      else if (input.keepSnapshots && record.snapshot) next.push(record);
+    }
+    picked.push(...input.excerptsAt?.(index) ?? []);
+    if (!goesOn(index)) next.push(...picked.splice(0).map(stand));
   }
-  next.push(...input.standsIn);
-  if (input.history.slice(0, cut).some(record => record.released) && !input.standsIn.some(record => record.released)) next.push(releasedNote());
+  // The cut may fall behind the calls and before what was said while they ran: the step is over, though the row after it is not here.
+  next.push(...picked.map(stand), ...input.standsIn.map(stand));
+  if (input.history.slice(0, cut).some(record => record.released) && !input.standsIn.some(record => record.released)) next.push(releasedNote(place));
   next.push(...input.history.slice(cut));
   return foldReceipts(next, foldedReceipts, input.keepReceipts);
 }
@@ -738,6 +774,7 @@ function excerptRecord(from: AgentHistoryRecord, text: string, maxOriginChars?: 
       ...(origin === undefined ? {} : { origin }),
     }),
     source: "cross-session",
+    ...(from.observationIds?.length && { observationIds: from.observationIds }),
     ...(from.memory === undefined ? {} : { memory: copyMemoryProjection({
       sources: from.memory.sources,
       form: from.memory.form === "summary" ? "summary" : "excerpt",

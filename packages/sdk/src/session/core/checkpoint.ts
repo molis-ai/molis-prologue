@@ -1,4 +1,4 @@
-import { restoreSnapshotParts, type ProjectedSnapshotPart, type RunReach, type SnapshotPart } from "../../context/core/index.js";
+import { reachDepth, restoreSnapshotParts, type PlacedPart, type RunReach, type StandingPart } from "../../context/core/index.js";
 import { writtenBy } from "./conversation.js";
 import { RUN_KIND, runRecordId } from "./records.js";
 import { readPersistedRun } from "./run-journal.js";
@@ -11,25 +11,29 @@ export const CHECKPOINT_KIND = "compaction-checkpoint";
 /** How far into a Run a compaction reached, counted in its immutable ledger. Never describes editable transcript indexes. */
 type Coverage = { readonly keepOpening?: true; readonly runId: string; readonly through: RunReach;
   /** What this Run was told at its opening and is still there word for word, by name. */
-  readonly told?: readonly string[] };
+  readonly told?: readonly string[];
+  /** Stretches of it that are read as they were recorded: the part that stood for them is gone, and no later compaction took them yet. */
+  readonly open?: readonly { readonly after?: RunReach; readonly through: RunReach }[] };
 /**
- * What a later Run opens from. It is used whole or not at all: the covered stretch is left out only because the parts, or the note
- * that content was `released`, stand in for it.
- * `sources`: outputs the parts were made from. Once one of them may no longer be used, the later Run opens from the recorded turns.
+ * What a later Run opens from. The covered stretch is left out only because the parts, or the note that content was `released`,
+ * stand in for it. Each part stands for what was taken between the part before it and its own place.
  */
-type WorkingSnapshot = { readonly parts: readonly ProjectedSnapshotPart[]; readonly covered: readonly Coverage[]; readonly sources?: readonly string[]; readonly released?: true };
+type WorkingSnapshot = { readonly parts: readonly StandingPart[]; readonly covered: readonly Coverage[]; readonly released?: true };
 
 export interface SessionCheckpoint {
   readonly snapshot: WorkingSnapshot | undefined;
-  /** Its sources can no longer be used: open from the recorded turns, all of them. The next replacement starts over too. */
-  forget(): void;
+  /**
+   * A part made from an output that may no longer be used goes, and what it stood for is read from the recorded turns again. The other
+   * parts stay. With none left, or where it cannot be told what a part stood for, everything is.
+   */
+  forget(usable: (source: string) => boolean): void;
   replace(
     parentRunId: string, anchorSeq: number,
     /**
      * `volatile`: the parts may not outlive this Run. Nothing is saved then: with neither them nor the turns they stand for, a
      * later Run would see less than this one did. What was saved before still holds and stays.
      */
-    next: { readonly volatile: boolean; readonly released?: true; readonly sources?: readonly string[]; readonly parts: readonly SnapshotPart[]; readonly covered: readonly { readonly runId?: string; readonly through: RunReach }[];
+    next: { readonly volatile: boolean; readonly released?: true; readonly parts: readonly PlacedPart[]; readonly covered: readonly { readonly runId?: string; readonly through: RunReach }[];
       /** What was told at an opening and is still in the history, of this Run (no `runId`) or an earlier one. */
       readonly told?: readonly { readonly runId?: string; readonly name: string }[] },
     beforeDispatch: () => void,
@@ -67,10 +71,36 @@ function further(one: RunReach | undefined, next: RunReach): RunReach {
   return "entries" in next || next.results < one.results || (next.results === one.results && next.reply === undefined) ? one : next;
 }
 
-function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string, Entries>): data is { covered: readonly Coverage[]; parts: unknown; sources?: readonly string[]; released?: true; parentRunId: string; anchorSeq: number } {
+const reachOf = (entries: number): RunReach => entries === Infinity ? "end" : { entries };
+
+/**
+ * The snapshot without the parts that are `lost`: what each stood for is open again. Behind the last part that stands, everything is.
+ * None where nothing stands any more, or where the places do not say what a part stood for.
+ */
+function withoutLost(snapshot: WorkingSnapshot, lost: ReadonlySet<StandingPart>, order: readonly string[]): WorkingSnapshot | undefined {
+  const { parts, covered } = snapshot, places = parts.map(one => one.place && { run: order.indexOf(one.place.runId ?? ""), row: reachDepth(one.place.through) });
+  const last = parts.findLastIndex(one => !lost.has(one));
+  if (last < 0 || !places.every((one, at) => one !== undefined && (at === 0 || one.run > places[at - 1]!.run || (one.run === places[at - 1]!.run && one.row >= places[at - 1]!.row)))) return undefined;
+  // Parts at one place stand for the same stretch, the step they were picked from: with one of them gone it is read again.
+  const before = (at: number) => places.slice(0, at).findLast(one => one!.run !== places[at]!.run || one!.row !== places[at]!.row) ?? { run: -1, row: 0 };
+  const gone = parts.flatMap((one, at) => lost.has(one) ? [{ after: before(at), through: at > last ? { run: Infinity, row: Infinity } : places[at]! }] : []);
+  return { ...snapshot, parts: parts.filter(one => !lost.has(one)), covered: covered.flatMap((item): Coverage[] => {
+    const run = order.indexOf(item.runId);
+    const open = gone.filter(one => one.after.run <= run && run <= one.through.run)
+      .map(one => ({ after: one.after.run === run ? one.after.row : 0, through: one.through.run === run ? one.through.row : Infinity })).filter(one => one.through > one.after);
+    if (open.some(one => one.after === 0 && one.through >= reachDepth(item.through))) return [];
+    const all = [...item.open ?? [], ...open.map(one => ({ ...(one.after > 0 && { after: reachOf(one.after) }), through: reachOf(one.through) }))];
+    return [{ ...item, ...(all.length > 0 && { open: all }) }];
+  }) };
+}
+
+type Saved = { covered: readonly Coverage[]; stands: readonly { readonly part: unknown; readonly place?: { readonly runId: string; readonly through: RunReach }; readonly sources?: readonly string[] }[]; released?: true; parentRunId: string; anchorSeq: number };
+function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string, Entries>): data is Saved {
   if (!isPlainRecord(data) || data.binding !== binding || typeof data.parentRunId !== "string" ||
       !turns.has(data.parentRunId) || !Number.isSafeInteger(data.anchorSeq) || Number(data.anchorSeq) < 1 ||
-      (data.sources !== undefined && !(Array.isArray(data.sources) && data.sources.every(id => typeof id === "string"))) ||
+      !Array.isArray(data.stands) || !data.stands.every((one: unknown) => isPlainRecord(one) &&
+        (one.sources === undefined || (Array.isArray(one.sources) && one.sources.every(id => typeof id === "string"))) &&
+        (one.place === undefined || (isPlainRecord(one.place) && typeof one.place.runId === "string" && turns.has(one.place.runId) && validReach(one.place.through, turns.get(one.place.runId)!)))) ||
       (data.released !== undefined && data.released !== true) ||
       !Array.isArray(data.covered) || data.covered.length > turns.size) return false;
   const seen = new Set<string>();
@@ -78,7 +108,8 @@ function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string
     if (!isPlainRecord(item) || (item.keepOpening !== undefined && item.keepOpening !== true) ||
         (item.told !== undefined && !(Array.isArray(item.told) && item.told.every(name => typeof name === "string"))) || typeof item.runId !== "string" || seen.has(item.runId)) return false;
     const entries = turns.get(item.runId);
-    if (entries === undefined || !validReach(item.through, entries)) return false;
+    if (entries === undefined || !validReach(item.through, entries) || (item.open !== undefined && !(Array.isArray(item.open) && item.open.every((one: unknown) =>
+      isPlainRecord(one) && validReach(one.through, entries) && (one.after === undefined || validReach(one.after, entries)))))) return false;
     seen.add(item.runId);
   }
   return true;
@@ -112,11 +143,15 @@ export async function openSessionCheckpoint(input: {
         const run = parent && !parent.tombstoned && readPersistedRun(parent.metadata);
         if (run && run.sessionId === id && run.runId === data.parentRunId &&
             (run.through ?? 0) >= data.anchorSeq && (await store.get(address))?.version === version) {
-          const parts = restoreSnapshotParts(data.parts, input.maxBytes);
-          if (parts) snapshot = { parts, covered: data.covered.flatMap(item => {
+          const placed = <Place extends { readonly runId: string; readonly through: RunReach }>(item: Place): Place[] => {
             const through = inEntries(item.through, ledger.get(item.runId)!);
             return through ? [{ ...item, through }] : [];
-          }), ...(data.sources?.length && { sources: data.sources }), ...(data.released && { released: true as const }) };
+          };
+          const parts = restoreSnapshotParts(data.stands.map(one => one.part), input.maxBytes);
+          if (parts) snapshot = { covered: data.covered.flatMap(placed), ...(data.released && { released: true as const }), parts: parts.map((part, at) => {
+            const { place, sources } = data.stands[at]!, [stands] = place ? placed(place) : [];
+            return { ...part, ...(stands && { place: stands }), ...(sources?.length && { sources }) };
+          }) };
         }
       }
     } catch (error) {
@@ -127,23 +162,30 @@ export async function openSessionCheckpoint(input: {
   let coverage = new Map(snapshot?.covered.map(item => [item.runId, item]));
   return {
     get snapshot() { return snapshot; },
-    forget() { snapshot = undefined; coverage = new Map(); },
+    forget(usable) {
+      const lost = new Set(snapshot?.parts.filter(one => one.sources?.some(id => !usable(id))));
+      if (!snapshot || lost.size < 1) return;
+      snapshot = withoutLost(snapshot, lost, turns!.map(turn => turn.runRef.id));
+      coverage = new Map(snapshot?.covered.map(item => [item.runId, item]));
+    },
     async replace(parentRunId, anchorSeq, next, beforeDispatch) {
       beforeDispatch();
       if (next.volatile) return;
       const merged = new Map(coverage);
       for (const item of next.covered) {
         const runId = item.runId ?? parentRunId;
-        const keepOpening = !item.runId || merged.get(runId)?.keepOpening;
-        merged.set(runId, { runId, through: further(merged.get(runId)?.through, item.through), ...(keepOpening && { keepOpening: true }) });
+        const held = merged.get(runId), keepOpening = !item.runId || held?.keepOpening;
+        // What had come back is closed as far as it is taken again, row by row. The rest of it is still there word for word.
+        const open = held?.open?.map(one => ({ ...one, after: further(one.after, item.through) })).filter(one => reachDepth(one.after) < reachDepth(one.through));
+        merged.set(runId, { runId, through: further(held?.through, item.through), ...(keepOpening && { keepOpening: true }), ...(open?.length && { open }) });
       }
       for (const [runId, { told: _before, ...item }] of merged) {
         const told = [...new Set(next.told?.flatMap(one => (one.runId ?? parentRunId) === runId ? [one.name] : []))];
         merged.set(runId, { ...item, ...(told.length > 0 && { told }) });
       }
       const secureBody = new TextEncoder().encode(JSON.stringify({
-        binding, parentRunId, anchorSeq, parts: next.parts, covered: [...merged.values()],
-        ...(next.parts.length && next.sources?.length && { sources: next.sources }), ...(next.released && { released: true }),
+        binding, parentRunId, anchorSeq, covered: [...merged.values()], ...(next.released && { released: true }),
+        stands: next.parts.map(({ part, place, sources }) => ({ part, ...(place && { place: { runId: place.runId ?? parentRunId, through: place.through } }), ...(sources?.length && { sources }) })),
       }));
       const save = () => store.commit({ ...address, expectedVersion: version,
         metadata: { sessionId: id, parentRunId, anchorSeq }, secureBody }, { beforeDispatch });

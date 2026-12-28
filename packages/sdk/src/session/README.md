@@ -157,7 +157,7 @@ tool-generation 走流式展示通道，按会话原有块合并保存。它携�
 
 同目标热压缩仅在装配根建立的临时 Session 使用 Agent 的当前投影、父网络权限与取消，沿原单次模型 Run 执行。公开会话不接受线路历史、私有推理或 Host 替换。
 
-会话同时拥有 compaction-checkpoint。一条会话一份，刷盘前缀、加密正文和条件写由现有存储链保证。与 Session 一起清除，临时会话不写。派生历史的覆盖范围和硬证据见[压缩](../../../../docs/product/requirements/kernel/context/compaction.md)，公开回放不做替换。
+会话同时拥有 compaction-checkpoint。一条会话一份，里面每份摘要各带位置和来源：一份的来源收回，只作废那一份。刷盘前缀、加密正文和条件写由现有存储链保证。与 Session 一起清除，临时会话不写。派生历史的覆盖范围和硬证据见[压缩](../../../../docs/product/requirements/kernel/context/compaction.md)，公开回放不做替换。
 
 会话目标只记声明，不认识任务板。Session 校验 verifier 参数，持有设定、自然收工时有条件写入与关闭权。条件和判定的公共语义见[会话目标](../../../../docs/product/requirements/kernel/session/objective.md)。App 通过注册和 setObjective 配置，用户可关闭或替换，停止当前运行不会关闭目标。
 

@@ -6,11 +6,11 @@
  * 这一跑挂着的（前几跑说过、这一跑又挂的也算），到这一跑结束压缩都拿不走，和没起名字的固定资料一样；前几跑说过、这一跑没挂的，压缩可以
  * 写进摘要。拿走了、或者内容变了，才再说一次。压过之后还在的，检查点记着名字，下一跑照样在原处。
  */
-import { contextItem, contextItemMessageText, type ToldRow, type TrackedHistoryMessage } from "../../context/core/index.js";
+import { contextItem, contextItemMessageText, toldAgain, toldName, toldNameOf as nameOf, type ToldRow, type TrackedHistoryMessage } from "../../context/core/index.js";
 import type { OpeningTold, ResourceBinding } from "../../model/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { readFrozenTextMaterials, revalidateTextResourceBindings, type FrozenTextMaterial } from "./agent-materials.js";
-import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
+import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { MountedText } from "./start-input.js";
 import type { StandingMemory } from "./agent-memory-context.js";
 
@@ -18,8 +18,7 @@ type Entry = { readonly kind: string; readonly items?: readonly OpeningTold[]; r
   readonly resourceRef?: { readonly id: string }; readonly skillBound?: true };
 type Turns = readonly { readonly runRef: { readonly id: string }; readonly entries: readonly Entry[] }[];
 type ToldText = Extract<OpeningTold, { kind: "text" }>;
-const BOARD = "runtime:board";
-const nameOf = (one: OpeningTold): string => one.kind === "text" ? toldName.text(one.name) : one.kind === "memory" ? toldName.memory(one.memory) : BOARD;
+const BOARD = toldName.board;
 /** 这一次调用里可能换过手上的步骤：直接调的，写在脚本里的；配方里有哪几步这里看不见，也算。多说一次不会错，少说一次会。 */
 const mayTakeUpStep = (one: { readonly name?: unknown; readonly input?: Entry["input"] }): boolean => one.name === "board-open" || one.name === "invoke-skill" ||
   (one.name === "run-script" && Array.isArray(one.input?.steps) && one.input.steps.some((step: { readonly call?: unknown } | null) => mayTakeUpStep({ name: step?.call })));
@@ -48,10 +47,10 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   const outputs = new Map(turns.flatMap(turn => turn.entries.flatMap(one =>
     one.kind === "tool-result" && one.resourceRef && one.name !== undefined && !one.skillBound ? [[one.resourceRef.id, one.name] as const] : [])));
   const texts = new Map<OpeningTold, readonly FrozenTextMaterial[]>();
-  /** 摘要盖过的那几跑，只读压缩留下的那几样：别的已经在摘要里了。 */
-  const uncovered = (covered: readonly { readonly runId: string; readonly told?: readonly string[] }[] | undefined): readonly OpeningTold[] => {
-    const left = new Map(covered?.map(one => [one.runId, one.told ?? []]));
-    return turns.flatMap(turn => itemsOf(turn).filter(item => left.get(turn.runRef.id)?.some(name => name === nameOf(item) || name.startsWith(`${nameOf(item)}/`)) ?? true));
+  /** 摘要盖过的那几跑，只读压缩留下的、和重新放开的那几样（`toldAgain`）：别的已经在摘要里了。排回去的正好是这几样。 */
+  const uncovered = (covered: Parameters<typeof toldAgain>[1]): readonly OpeningTold[] => {
+    const left = new Map(covered?.map(one => [one.runId, one.told])), again = toldAgain(turns, covered);
+    return turns.flatMap(turn => itemsOf(turn).filter(item => again.has(item) || left.get(turn.runRef.id)?.some(name => name === nameOf(item) || name.startsWith(`${nameOf(item)}/`))));
   };
   const said = turns.flatMap(turn => turn.entries);
   return {

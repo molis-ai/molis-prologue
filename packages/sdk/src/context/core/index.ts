@@ -72,7 +72,14 @@ export {
   type TrackedHistoryMessage,
   type ToldRow,
   historyWithCheckpoint,
+  reachDepth,
+  toldAgain,
+  toldName,
+  toldNameOf,
+  type HistoryPlace,
+  type PlacedPart,
   type RunReach,
+  type StandingPart,
   toldRow,
   historyFromTurns,
   historyToOpening,
@@ -93,6 +100,7 @@ export {
   RECEIPT_ORIGIN,
   toolCallFact,
   toolReceiptFact,
+  WITHDRAWN_OUTPUT,
 } from "./tool-receipt.js";
 export {
   assertInvariantsHeld,

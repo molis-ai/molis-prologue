@@ -1471,12 +1471,11 @@ export type AgentOpeningMessage = {
     readonly toolRound?: string;
     readonly toolCall?: true;
     readonly observationIds?: readonly string[];
-    readonly cursor?: {
-        readonly runId?: string;
-        readonly through: RunReach;
-    };
+    readonly cursor?: HistoryPlace;
+    readonly place?: HistoryPlace;
     readonly settled?: true;
     readonly receipt?: string;
+    readonly receiptWithdrawn?: string;
     readonly standing?: true;
     readonly released?: true;
     readonly nudge?: true;
@@ -3830,6 +3829,12 @@ type HistoryFact = {
 
 context/core/conversation.d.ts :: historyFromTurns
 export declare function historyFromTurns(turns: readonly HistoryTurn[]): readonly ConversationHistoryMessage[];
+
+context/core/conversation.d.ts :: HistoryPlace
+export interface HistoryPlace {
+    readonly runId?: string;
+    readonly through: RunReach;
+}
 
 context/core/conversation.d.ts :: historyToOpening
 export declare function historyToOpening(history: readonly ConversationHistoryMessage[]): readonly {

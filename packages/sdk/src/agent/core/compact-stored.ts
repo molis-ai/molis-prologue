@@ -16,6 +16,8 @@ import {
   compactionProjection,
   compactTailCut,
   coveredBy,
+  madeFrom,
+  partsIn,
   openingToHistory,
   partitionCompactible,
   toCompactionRecord,
@@ -85,9 +87,8 @@ export async function compactStoredHistory(input: {
   const check = await assertSources();
   await input.publish({
     volatile: false,
-    sources: [...new Set([...older, ...retained].flatMap(record => record.observationIds ?? []))],
     ...(built.history.some(record => record.released) && { released: true as const }),
-    parts: built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []),
+    parts: partsIn(madeFrom(built.history, [...new Set([...older, ...retained].flatMap(record => record.observationIds ?? []))])),
     covered: coveredBy(projected, built.history),
     told: toldIn(built.history),
   }, check);
