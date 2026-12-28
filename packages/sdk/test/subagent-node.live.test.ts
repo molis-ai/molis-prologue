@@ -2048,7 +2048,7 @@ describe("subagent-writeback", () => {
   function scriptedNodeHost(
     storageRoot: string,
     script: Readonly<Record<Who, readonly (readonly string[])[]>>,
-    hold?: (who: Who) => Promise<void> | undefined,
+    hold?: (who: Who, id: string) => Promise<void> | undefined,
   ) {
     const node = createNodeHost({ storageRoot });
     const counters: Record<Who, number> = { parent: 0, child: 0, woken: 0 };
@@ -2075,7 +2075,7 @@ describe("subagent-writeback", () => {
         const nth = counters[who];
         counters[who] += 1;
         bodies.push({ who, body });
-        await hold?.(who);
+        await hold?.(who, exec.handle.id);
         const frames = script[who][nth];
         if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${nth} for ${who}`);
         for (const frame of frames) exec.onFrame(frame);
@@ -2112,7 +2112,7 @@ describe("subagent-writeback", () => {
     }
   }
 
-  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost } = {}) {
+  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly config?: { waits: { maxConditions: number } } } = {}) {
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -2258,6 +2258,80 @@ describe("subagent-writeback", () => {
       // 真磁盘上同一条 Session 现在有两跑——目录里数得出来。
       const listed = (await runtime.sessions.list()).sessions.find((one) => one.ref.id === session.ref.id);
       expect(listed?.runs).toBe(2);
+    }, 40_000);
+
+    it.each(["shutdown", "stop", "continued", "bounded"] as const)("returns withdrawn steps without dropping the parent follow-up (%s)", async mode => {
+      const storageRoot = temp("wb-return-");
+      const pending = new Map<string, ReturnType<typeof deferred>>();
+      const { host, bodies } = scriptedNodeHost(storageRoot, {
+        parent: ["a", "b"].map(idempotencyKey => dispatchChild({ background: true, idempotencyKey })).concat([says("delegated")]),
+        child: [says("late"), says("late"), says("late")], woken: [],
+      }, (who, id) => {
+        if (who !== "child") return;
+        const gate = deferred();
+        pending.set(id, gate);
+        return gate.promise;
+      });
+      const { runtime, session, rootRef, start } = await boot({ ...host, async cancelModelNetwork({ id }) { pending.get(id)?.resolve(); } }, {
+        ...(mode === "bounded" && { config: { waits: { maxConditions: 1 } } }), collaborationHost: {
+        async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; },
+      } });
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "return-both", mode: "build" },
+        subagents: { admission: "app", onStarted() {} } });
+      expect((await terminal(run)).type).toBe("completed");
+      await waitUntil(() => bodies.filter(one => one.who === "child").length === 2);
+      let children = runtime.subagents.list();
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.on).toHaveLength(mode === "bounded" ? 1 : 2));
+      const wait = runtime.waits.list()[0]!;
+      expect(wait.state).toBe("waiting");
+      expect(children.map(child => child.state)).toEqual(["running", "running"]);
+      try {
+        if (mode === "bounded") {
+          const watched = wait.on[0]!;
+          if (watched.kind !== "node") throw new Error("expected a child node");
+          const first = children.find(one => one.authority?.node === watched.node)!;
+          await runtime.subagents.cancel(first.ref);
+          await vi.waitFor(() => {
+            expect(runtime.waits.get(wait.ref.id)?.state).toBe("failed");
+            const step = runtime.boards.get(first.authority!.board).nodes.find(one => one.id === at.collaboration.node);
+            expect(step?.continuation?.state).toBe("eligible");
+          });
+          expect(runtime.subagents.list().filter(one => one.state === "running")).toHaveLength(1);
+          return;
+        }
+        if (mode === "continued") {
+          const first = children[0]!;
+          await runtime.subagents.cancel(first.ref);
+          expect(runtime.waits.get(wait.ref.id)?.state).toBe("waiting");
+          await runtime.subagents.continue({ child: first.ref, history: "session",
+            expected: { parent: { session: session.ref, run: run.ref }, expectedRun: first.run },
+            start: { ...start, messages: [{ role: "user", text: "CHILD: carry on" }] }, agent: { idempotencyKey: "resume", mode: "build" } });
+          await waitUntil(() => pending.size === 3);
+          children = runtime.subagents.list();
+          expect(runtime.subagents.get(first.ref)?.run.id).not.toBe(first.run.id);
+        }
+        if (mode === "stop") await Promise.all(children.map(child => runtime.subagents.cancel(child.ref)));
+        await runtime.shutdown();
+        runtimes.pop();
+      } finally { for (const gate of pending.values()) gate.resolve(); }
+      const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+      runtimes.push(again);
+      await again.sessions.open(session.ref);
+      for (const child of children) {
+        expect(again.subagents.get(child.ref)?.state).toBe("cancelled");
+        const step = child.authority!;
+        const node = again.boards.get(step.board).nodes.find(one => one.id === step.node);
+        expect(node?.assignee?.id).toBe(session.ref.id);
+        expect(node?.generation).toBe(step.generation + 1);
+      }
+      const parent = again.boards.get(mintRef("task-board", at.collaboration.board)).nodes.find(one => one.id === at.collaboration.node);
+      expect(parent?.continuation?.state).toBe("eligible");
+      expect(again.waits.get(wait.ref.id)).toMatchObject({ state: "failed", observations: [
+        { fact: "node-called-off" }, { fact: "node-called-off" },
+      ] });
+      expect((await again.sessions.list()).sessions.find(one => one.ref.id === session.ref.id)?.runs).toBe(1);
+      expect(again.ledgerFailures).toEqual([]);
     }, 40_000);
 
     it("父跑先收工：孩子的回报写进父 Session 的注入区，换一个 Runtime 读回来还在", async () => {

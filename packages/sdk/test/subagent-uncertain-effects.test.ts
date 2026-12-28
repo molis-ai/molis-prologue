@@ -1593,12 +1593,13 @@ describe("subagent-uncertain-effects", () => {
       }
     }, 20_000);
 
-    it("P→C→G crash with the grandchild's write unknown: C's step on the board goes to reconciliation, not blocked, so it cannot be retried into a second send (floor #3)", async () => {
+    it.each(["crash", "shutdown"] as const)("P→C→G %s with the grandchild's write unknown: the parent still sees the unresolved write (floor #3)", async mode => {
       // C's next model call hangs until the end of the test: the crash cuts C's run off after its child's write went out unknown.
       const middleHangs = gate();
       const t = await pausedTree({
         unknown: ["a.mjs"],
         hold: (who, nth) => (who === "a" && nth === 1 ? middleHangs.opened : undefined),
+        host: () => ({ async cancelModelNetwork() { middleHangs.open(); } }),
         script: {
           parent: [
             callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: delegate the command", tools: ["dispatch-subagent", "run-command"], idempotencyKey: "a", background: true, maxTurns: 3 }),
@@ -1615,13 +1616,21 @@ describe("subagent-uncertain-effects", () => {
         const one = await t.startIn(session, "PARENT-TASK: delegate", "one");
         expect((await one.ended).type).toBe("completed");
         await until(() => t.ran.includes("a.mjs") && t.bodies.filter((one) => one.who === "a").length === 2);
-        await t.crash();
+        if (mode === "shutdown") await t.restart(); else await t.crash();
         const [ref] = t.runtime.boards.refs();
         const step = t.runtime.boards.get(ref!).nodes.find((node) => node.id === "root.a")!;
-        expect(step.state).toBe("needs-reconciliation");
-        expect(step.attempts.at(-1)).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
-        // Not handed back to the parent, and not retryable: the person reconciles the grandchild's write first.
-        expect(step.assignee).not.toEqual(session.ref);
+        const parent = t.runtime.boards.get(ref!).nodes.find(node => node.id === "root");
+        expect(t.runtime.subagents.list().find(child => child.parentSession.id === session.ref.id)?.state).toBe("reconcile-required");
+        expect(t.runtime.effects.openEffects()).toHaveLength(1);
+        if (mode === "crash") {
+          expect(step.state).toBe("needs-reconciliation");
+          expect(step.attempts.at(-1)).toMatchObject({ state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" } });
+          expect(step.assignee).not.toEqual(session.ref);
+        } else {
+          // Cancellation settled C's attempt, but G's write still needs a decision. Keep the parent follow-up.
+          expect(parent?.continuation?.state).toBe("eligible");
+          expect(step.attempts.at(-1)).toMatchObject({ state: "settled", reason: { code: "RUN_CANCELLED" } });
+        }
         await expect(t.runtime.boards.retry({ ref: ref!, expectedVersion: t.runtime.boards.get(ref!).version, nodeId: "root.a", note: "", atMs: 1 }))
           .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
         expect(t.ran).toEqual(["a.mjs"]);
