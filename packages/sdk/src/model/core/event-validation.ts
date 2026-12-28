@@ -91,7 +91,7 @@ const payloads = {
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
   "runtime-said": fields({ text }),
   "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
-  usage: fields({ receipt: usage }),
+  usage: fields({ receipt: usage }, { callId: text }),
   "usage-recorded": fields({ callId: text, receipt: usage }, { toolCallId: text, attempt: attemptReceipt }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
   "handed-off": fields({ from: text, to: text, dropped: strings }, { why: text }),

@@ -251,8 +251,10 @@ function prepareTarget(call: Call, target: ModelTarget) {
       response.terminal = event;
       return;
     }
-    if (event.type === "usage") response.usage = mergeUsageSnapshot(response.usage, event.receipt);
-    if (event.type === "model-reported" && response.callId) {
+    if (event.type === "usage") {
+      response.usage = mergeUsageSnapshot(response.usage, event.receipt);
+      call.emit({ type: "usage", ...(response.callId !== undefined && { callId: response.callId }), receipt: response.usage });
+    } else if (event.type === "model-reported" && response.callId) {
       response.reportedModel = event.model;
       call.emit({ ...event, callId: response.callId });
     } else call.emit(event);

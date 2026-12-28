@@ -67,7 +67,12 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
     const CLOSING_ZERO = frame({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { input_tokens: 0, output_tokens: 7 } });
     const { runtime, execute } = await setup(path, { frames: [START, TEXT, CLOSING_ZERO, STOP] });
     try {
-      const [recorded] = finals(await observe(await execute()));
+      const seen = await observe(await execute());
+      const previews = seen.filter(event => event.type === "usage");
+      expect(previews.map(event => event.receipt.input.tokens)).toEqual([100, 100]);
+      for (const preview of previews) expect(preview).toMatchObject({ callId: finals(seen)[0]!.callId });
+      expect(previews.at(-1)?.receipt).toMatchObject({ output: { tokens: 7 }, cacheRead: { tokens: 20 }, cacheWrite: { tokens: 5 } });
+      const [recorded] = finals(seen);
       expect(recorded?.receipt).toMatchObject({ input: { source: "reported", tokens: 100 }, output: { source: "reported", tokens: 7 },
         cacheRead: { source: "reported", tokens: 20 }, cacheWrite: { source: "reported", tokens: 5 } });
       expect(runtime.usage.spentTokens).toBe(132);
@@ -123,7 +128,9 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
       expect(runtime.usageEntries()[0]?.receipt).toEqual(recorded[0]?.receipt);
       expect(runtime.usageEntries()[0]?.atMs).toBeGreaterThan(0);
       expect(seen.indexOf(recorded[0]!)).toBeLessThan(seen.length - 1);
-      expect(finals(await session.replay(run.ref))).toEqual(recorded);
+      const replay = await session.replay(run.ref);
+      expect(finals(replay)).toEqual(recorded);
+      expect(replay.filter(event => event.type === "usage")).toEqual(seen.filter(event => event.type === "usage"));
       expect(runtime.usageEntries()).toHaveLength(1);
       expect(probe.prepareCount).toBe(1);
     } finally { await runtime.shutdown(); }
@@ -276,9 +283,13 @@ it("Agent starts a fresh usage snapshot for each model call and records each onc
     const seen = await observe(await execute());
     expect(seen.at(-1)?.type).toBe("completed");
     expect(finals(seen)).toHaveLength(2);
+    const next = seen.filter(event => event.type === "usage").at(-1)?.receipt;
+    expect(next).toMatchObject({ input: { source: "unknown" }, cacheRead: { source: "unknown" }, output: { tokens: 2 } });
     expect(finals(seen)[1]?.receipt.input.source).toBe("unknown");
     expect(finals(seen)[1]?.receipt.cacheRead.source).toBe("unknown");
-    expect(new Set(finals(seen).map(e => e.callId)).size).toBe(2);
+    const ids = finals(seen).map(e => e.callId);
+    expect(new Set(ids).size).toBe(2);
+    expect(seen.filter(e => e.type === "usage")).toMatchObject([{ callId: ids[0] }, { callId: ids[0] }, { callId: ids[1] }]);
     expect(runtime.usage).toMatchObject({ spentTokens: 134, unknownCalls: 1 });
     expect(runtime.usageEntries()).toHaveLength(2);
   } finally { await runtime.shutdown(); }

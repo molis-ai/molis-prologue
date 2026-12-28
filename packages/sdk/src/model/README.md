@@ -143,6 +143,8 @@ WireCache 可按上次请求的 transcript 记录数识别应复用的部分。A
 
 ## 按实际模型定价
 
+Run 的 `usage` 预览和 `usage-recorded` 结算共用本次调用的 `callId` 和累计快照。即使两次用量相同，也按调用编号区分。预览不入账。
+
 `config.model.priceEstimator` 仅由 App 装配。输入为实际模型、协议与不含路径的源站。每次结算最多查一次，不在流式快照或回放时查价。[用量合同](../../../../docs/product/requirements/kernel/model/usage.md)规定单位、缓存读写与缺价处理。上报优先，价格策略失败不得损坏原调用。
 
 计价以单价的十进制值乘整数用量，中途不舍入。缺失输入时仍计入已知缓存命中下界。

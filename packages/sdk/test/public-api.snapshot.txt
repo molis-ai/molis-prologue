@@ -9686,6 +9686,7 @@ export type ModelEvent = Readonly<{
     tool?: string;
 }> | Readonly<{
     type: "usage";
+    callId?: string;
     receipt: import("./usage.js").UsageReceipt;
 }> | Readonly<{
     type: "turn-changes";
