@@ -4,18 +4,14 @@ import { mintRef } from "../../kernel/core/index.js";
 import type { BackgroundRegistry } from "./background.js";
 import { boardAllows, type BoardAccess } from "./board-access.js";
 import { sessionTreeDescendants } from "./session-tree.js";
+import { cancelledChildAttempt } from "./subagent-placement.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
+import { stillHeld, type RunBoard } from "./taskboard-contract.js";
 import type { WaitSources } from "./waits.js";
 
 /** Dispatch and observation must agree on which open request belongs to this step. Approvals belong to their effects. */
 export function openQuestion(pendings: readonly Pending[]) {
   return pendings.filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-}
-
-/** A handover preserves the last attempt, but it no longer belongs to the current holder. */
-function stillHeld(step: TaskNode, attempt: NodeAttempt): boolean {
-  return step.assignee?.kind === "session" && step.assignee.id === attempt.session.id && step.generation === attempt.generation;
 }
 
 function directParent(boards: Pick<RunBoard, "get" | "attemptOf">, run: string) {
@@ -114,8 +110,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         // Conversely recovery may know the outcome only from the exact child's report.
         const queued = returned && child.queued;
         // An aborted recovery can leave only a refused attempt with no run.
-        const withdrawn = returned && !queued && (child.unstartedRun === child.run.id || (attempt?.run?.id === child.run.id
-          && (attempt.reason?.code === "RUN_CANCELLED" || subagentRegistry.reportOf(child.ref)?.state === "cancelled")));
+        const withdrawn = returned && !queued && (child.unstartedRun === child.run.id || cancelledChildAttempt(subagentRegistry, child, attempt));
         // A child may finish its step before its final reply. Only a live attempt in
         // this exact step delays the dispatcher's implicit wait for that reply.
         const finishedStep = child && (found?.state === "succeeded" || found?.state === "failed")

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recoverAttempts, unknownWriteSessions, unknownWritesCheck } from "../src/orchestration/core/attempt-recovery.js";
-import { createParkedRuns, releaseParkedRun, type SessionTreeEdge } from "../src/orchestration/core/index.js";
+import { createParkedRuns, createSubagentRegistry, releaseParkedRun, type SessionTreeEdge } from "../src/orchestration/core/index.js";
 import type { EffectKind } from "../src/effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import type { AuditEntry } from "../src/observability/core/index.js";
@@ -201,6 +201,53 @@ describe("中途崩溃不卡死：收场写到一半断了，下一次恢复照�
 });
 
 describe("113-7 R4-10：Run 其实已有终态的那一支也看子树、读不全的账按有未知写、两次恢复之间不翻转", () => {
+  it.each(["clean", "unknown write", "new owner", "same owner again", "other run", "parked", "unfinished", "no child"] as const)(
+    "recovers only a settled child's outstanding handback (%s)", async scenario => {
+      const { boards, ref, parent, child, step } = await childStepRunning();
+      const attempt = step().attempts[0]!;
+      await boards.settleAttempt({ ref, nodeId: "p.c", attemptId: attempt.id, state: "settled", reason: { code: "RUN_CANCELLED" }, atMs: 2 });
+      const settled = step().attempts[0]!;
+      const subagents = createSubagentRegistry({ newId: () => "next", now: async () => 3, sleep: async () => {} });
+      const helper = mintRef("subagent", "helper");
+      if (scenario !== "no child") {
+        subagents.restore({ handle: {
+          ref: helper, key: "c", parent: "P", parentSession: parent, parentRun: mintRef("run", "r-p"),
+          session: child, run: scenario === "other run" ? mintRef("run", "r-new") : attempt.run!, state: "cancelled", startedAtMs: 1,
+          authority: { board: ref, node: "p.c", generation: attempt.generation },
+        } });
+      }
+      if (scenario === "new owner" || scenario === "same owner again") {
+        await boards.handOver({ ref, nodeId: "p.c", from: child, to: parent, note: "taken back", atMs: 3 });
+        if (scenario === "same owner again") await boards.handOver({ ref, nodeId: "p.c", from: parent, to: child, note: "new assignment", atMs: 4 });
+      }
+      const before = boards.get(ref);
+      const ledgerFailures: AuditEntry[] = [];
+      const recover = () => recoverAttempts({
+        boards, subagents, nowMs: 5, ledgerFailures,
+        unfinishedRunIds: new Set(scenario === "unfinished" ? ["r-c"] : []),
+        parkedRunIds: new Set(scenario === "parked" ? ["r-c"] : []),
+        unknownWrites: unknownWritesCheck(openLedger(scenario === "unknown write" ? [{ kind: "external_send", session: "G", run: "r-g" }] : []),
+          () => [edge("C", "P"), edge("G", "C")]),
+      });
+      await recover();
+      if (scenario === "clean") {
+        expect(step()).toMatchObject({ state: "running", assignee: parent, generation: attempt.generation + 1 });
+        expect(subagents.get(helper)?.authority?.generation).toBe(step().generation);
+      } else if (scenario === "unknown write") {
+        expect(step()).toMatchObject({ state: "needs-reconciliation", assignee: child, generation: attempt.generation });
+        await expect(boards.retry({ ref, expectedVersion: boards.get(ref).version, nodeId: "p.c", note: "", atMs: 6 })).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+      } else {
+        expect(boards.get(ref)).toEqual(before);
+      }
+      expect(step().attempts).toEqual([settled]);
+      const after = boards.get(ref);
+      await recover();
+      expect(boards.get(ref)).toEqual(after);
+      expect(ledgerFailures).toEqual([]);
+    },
+  );
+
+
   it("终态 Run 的子树里孙辈有一笔未知写：节点与尝试进 needs-reconciliation、不交还，retry 被拒；子树干净时照旧交还、settled", async () => {
     const tree = [edge("C", "P"), edge("G", "C")];
     const held = await childStepRunning();

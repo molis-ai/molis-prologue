@@ -119,6 +119,11 @@ export interface NodeAttempt {
 }
 
 
+/** A handover preserves the last attempt, but it no longer belongs to the current holder. */
+export function stillHeld(step: TaskNode, attempt: NodeAttempt): boolean {
+  return step.assignee?.kind === "session" && step.assignee.id === attempt.session.id && step.generation === attempt.generation;
+}
+
 /**
  * 一次来自执行的改图所在的位置：它绑定的节点，和它持有的代次。
  * 代次对不上就是 `TASKBOARD_STALE_GENERATION`，图一个字节不动。

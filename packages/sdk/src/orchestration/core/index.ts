@@ -153,7 +153,7 @@ export {
   type DispatchVerdict,
 } from "./collaboration-host.js";
 
-export { SubagentPlacement, childStartKey, finishedStep, handBackStep, openDispatchIntent, passSteps } from "./subagent-placement.js";
+export { SubagentPlacement, childStartKey, handBackStep, openDispatchIntent, passSteps } from "./subagent-placement.js";
 export { assertBoardAccess, boardAllows, type BoardAccess, type BoardAccessor } from "./board-access.js";
 
 export { createWaitRetention } from "./wait-retention.js";

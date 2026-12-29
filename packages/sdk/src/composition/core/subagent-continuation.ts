@@ -149,8 +149,8 @@ export async function continueSubagent(input: {
     authority = Object.freeze({ ...step, generation: held.generation });
     // Wherever the step ends up (handed back or not), the registry records it: the next continuation checks that generation.
     handBack = (state: string): Promise<void> => handBackStep({
-      boards: input.boards, ref: step.board, step: { node: step.node, generation: authority!.generation }, above: held.parent,
-      child: handle.session, parentSession: handle.parentSession, childKey: handle.key, state,
+      boards: input.boards, ref: step.board, step: { node: step.node, generation: authority!.generation }, above: step.parentNode ?? held.parent,
+      child: handle.session, parentSession: handle.parentSession, outcome: { childKey: handle.key, state },
       onHandback: (generation) => { authority = Object.freeze({ ...authority!, generation }); },
     }).catch(() => undefined);
     input.barrier?.hold(handle.session.id);
