@@ -92,7 +92,7 @@ export interface ConditionObservation {
   readonly factAtMs?: number;
   /**
    * A pending node's ref alone identifies the question left for the person. A satisfied node-asks carries the question's ref and revision.
-   * For the dispatcher's observed end, just the node attempt's id as version.
+   * For the dispatcher's observed end or a pending step on early continuation without a question, version is the node attempt id.
    */
   readonly source?: { readonly ref?: string; readonly version?: string };
   /** Bounded; never the owner's own content. */
@@ -278,8 +278,8 @@ export interface WaitRegistry {
   /** The person (or the App) stops waiting; observations are kept as they were, nothing is counted as satisfied. */
   cancel(id: string, nowMs: number, note?: string): Promise<HeldWait>;
   /**
-   * The person goes on before it is over: the wait is cancelled the same way (observations as they were, nothing counted
-   * as satisfied), and the step's continuation becomes eligible at once. With `onEarlyContinue: "cancel"` the steps it
+   * Going on early cancels the wait and makes the step's continuation eligible. Observation states stay as they were.
+   * Pending dispatches keep their attempt or question identity. With `onEarlyContinue: "cancel"` the steps it
    * waited on that have not ended are cancelled too. A wait that ends its step has nothing to go on with: refused.
    */
   continueEarly(id: string, nowMs: number, note?: string): Promise<HeldWait>;
@@ -798,7 +798,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           let firstError: unknown;
           let failed = false;
           try {
-            ended = await settle(wait, "cancelled", wait.observations, nowMs, current, note ?? "went on before it was over", "continued");
+            // Snapshot the dispatches the person went on from, without reporting a result or replacing a question.
+            const observations = wait.observations.map((one, index) => {
+              const condition = wait.on[index];
+              if (one.status !== "pending" || one.source || condition?.kind !== "node") return one;
+              const attempt = input.sources.node(condition.board, condition.node, wait.session.id)?.attempt;
+              return attempt === undefined ? one : { ...one, source: { version: attempt } };
+            });
+            ended = await settle(wait, "cancelled", observations, nowMs, current, note ?? "went on before it was over", "continued");
           } catch (error) {
             // 若等待本身尚未落盘为 cancelled(continued)，直接抛出；若仅 settleBoard 暂败，照常执行子步骤取消。
             const stored = held.get(id);

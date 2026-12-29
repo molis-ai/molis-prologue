@@ -494,6 +494,46 @@ describe("subagent-recovery", () => {
       return { host, hostFor, prepare, dispatch, gate, respond, project };
     }
 
+    it.each(["running", "queued", "reopened"] as const)("going on early records the pending helper attempt across restart (%s)", async state => {
+      let wall = Date.now();
+      const first = interruptibleDispatch(() => wall);
+      let runtime = await openDispatch(first.host);
+      const reached = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+      try {
+        const { child, started } = await first.dispatch(runtime);
+        first.respond.resolve();
+        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe("failed");
+        await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).toBe("waiting"));
+        if (state === "running") {
+          first.host.prepareModelNetwork = async request => {
+            reached.resolve();
+            await answer.promise;
+            return first.prepare(request);
+          };
+          first.gate.resolve(() => {});
+          await reached.promise;
+        } else if (state === "reopened") {
+          await runtime.shutdown();
+          runtime = await openDispatch(first.hostFor(true));
+        }
+        const held = runtime.subagents.get(child.ref)!;
+        expect(!!held.queued).toBe(state !== "running");
+        const step = runtime.boards.get(held.authority!.board).nodes.find(node => node.id === held.authority!.node)!;
+        const attempt = step.attempts.at(-1)!;
+        expect(attempt.run?.id).toBe(held.run.id);
+        wall -= 60_000;
+        const pending = runtime.waits.list()[0]!;
+        const early = await runtime.waits.continueEarly(pending.ref.id);
+        expect(early.continued).toBe(true);
+        expect(early.observations[0]).toMatchObject({ status: "pending", source: { version: attempt.id } });
+        answer.resolve();
+        await runtime.shutdown();
+        runtime = await openDispatch(first.hostFor(true));
+        expect(runtime.waits.get(pending.ref.id)?.observations).toEqual(early.observations);
+      } finally { first.respond.resolve(); first.gate.resolve(() => {}); answer.resolve(); await runtime.shutdown(); }
+    }, 30_000);
+
+
     it.each([10, 0, -10].flatMap(delta => [false, true].map(reopen => ({ delta, reopen }))))(
       "a new attempt of the same helper wakes its interrupted parent once (clock delta $delta, reopen $reopen)", async ({ delta, reopen }) => {
         let wall = Date.now();
@@ -2419,6 +2459,8 @@ describe("subagent-writeback", () => {
         expect(now.state).toBe("waiting");
         expect(now.observations.some(one => one.status === "pending" && one.source?.ref === original)).toBe(true);
         expect(step().continuation?.state).toBe("armed");
+        const early = await runtime.waits.continueEarly(now.ref.id);
+        expect(early.observations.find(one => one.source?.ref === original)?.source).toEqual({ ref: original });
       } finally { release.resolve(); ask.resolve(); }
     }, 30_000);
 

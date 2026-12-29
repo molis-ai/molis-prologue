@@ -106,9 +106,10 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
           && child.authority?.board.id === board && child.authority.node === node
           && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
         // A child may open a descendant. Its exact session and run identify the attempt there, even though
-        // authority.node still names the step it was given. A reservation has not run yet.
+        // authority.node still names the step it was given. A queued dispatch already has an
+        // attempt, including when recovery returned its step to the parent before admission.
         const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
-          && !child.queued && child.unstartedRun !== child.run.id && (returned || (found && stillHeld(found, attempt)));
+          && child.unstartedRun !== child.run.id && (returned || (found && stillHeld(found, attempt)));
         // The board may hand back a live cancellation before the registry settles.
         // Conversely recovery may know the outcome only from the exact child's report.
         const queued = returned && child.queued;
