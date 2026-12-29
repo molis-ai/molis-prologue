@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     include: ["evals/**/*.test.ts"],
     environment: "node",
+    globalSetup: ["scripts/vitest-temporary.mjs"],
     reporters: ["default"],
   },
 });
