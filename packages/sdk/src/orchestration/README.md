@@ -135,6 +135,8 @@ Host 暂不能起跑时，驱动记录目标会话在本次请求和放回落盘
 
 等待的 `early`、`startContinuation` 的 `later.again` 与 `held`、`runtime.waits.askAgain` 见[任务板](../../../../docs/product/requirements/engines/orchestration/taskboard.md)：等齐与再问都只在 `core/wait-observations.ts` 的 `judgeEarly` 和 `core/continuations.ts` 里判，App 不另写一套。
 
+等待观察记有原尝试时，接续只取该尝试的回报。即使在等待结束与接续启动之间原步骤已重试，接续也不会等新一轮结束或把它的回报当成先前的结果。
+
 Runtime 级 `config.orchestration.continuationCoalesceMs` 只合并同一会话的自动接续通知，默认关闭（取消、撤权、归档或交接后合并窗口零派发）。已在跑的绑定、手动续跑、显式 all 等待和每一步的请求键不变。首个已认领步骤的 Host 请求可带 `coalesced`。附带步骤只记录同一次有效唤醒，不共享权限或尝试。详见[任务板](../../../../docs/product/requirements/engines/orchestration/taskboard.md)。
 
 **结果交回与归档拦截规则**：

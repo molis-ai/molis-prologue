@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
+  type CreateRuntimeInput,
   createPrologueError,
   isTerminalEventType,
   type ExactRef,
@@ -2256,7 +2257,7 @@ describe("subagent-writeback", () => {
     }
   }
 
-  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly config?: { waits: { maxConditions: number } } } = {}) {
+  async function boot(host: PrologueHost, extra: Pick<CreateRuntimeInput, "collaborationHost" | "config"> = {}, project = temp("wb-proj-")) {
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -2267,7 +2268,7 @@ describe("subagent-writeback", () => {
       rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }],
     });
     runtimes.push(runtime);
-    const grant = await runtime.workspace.authorize({ path: temp("wb-proj-") });
+    const grant = await runtime.workspace.authorize({ path: project });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
     const session = await runtime.sessions.create();
     const start = {
@@ -2545,6 +2546,84 @@ describe("subagent-writeback", () => {
       // 真磁盘上同一条 Session 现在有两跑——目录里数得出来。
       const listed = (await runtime.sessions.list()).sessions.find((one) => one.ref.id === session.ref.id);
       expect(listed?.runs).toBe(2);
+    }, 40_000);
+
+    it.each(["running", "reopened"] as const)("an early continuation does not wait for a new run on a step already given back (%s)", async mode => {
+      const admission = Promise.withResolvers<() => void>();
+      const project = temp("wb-early-project-");
+      let queued = 0;
+      const pending = new Map<string, ReturnType<typeof deferred>>();
+      const { host, bodies } = scriptedNodeHost(temp("wb-replaced-"), {
+        parent: ["a", "b"].map(idempotencyKey => dispatchChild({ background: true, idempotencyKey })).concat([says("delegated")]),
+        child: mode === "reopened" ? [says("replacement report")] : [says("first"), says("second"), says("replacement report")], woken: [says("going on")],
+      }, (who, id) => {
+        if (who !== "child") return;
+        const gate = deferred();
+        pending.set(id, gate);
+        return gate.promise;
+      });
+      const open = () => boot({ ...host, async cancelModelNetwork({ id }) { pending.get(id)?.resolve(); } }, {
+        // Keep the automatic start outside this test. A person claims the continuation while requests are collecting.
+        config: { orchestration: { continuationCoalesceMs: 60_000 } },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; },
+          async startContinuation() { return { refused: { code: "NO_MODEL" } }; } },
+      }, project);
+      let { runtime, session, rootRef, start } = await open();
+      const at = await bound(runtime, session);
+      let resume: Promise<ModelEvent> | undefined;
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "send-both", mode: "build" },
+        subagents: { admission: "app", onStarted({ defer }) { if (mode === "reopened") defer("held-" + ++queued, admission.promise); } } });
+      try {
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => runtime.waits.list().length === 1);
+        if (mode === "reopened") {
+          await runtime.shutdown();
+          runtimes.pop();
+          ({ runtime, rootRef, start } = await open());
+          session = (await runtime.sessions.open(session.ref))!;
+          expect(runtime.subagents.list().filter(child => child.queued)).toHaveLength(2);
+        } else await waitUntil(() => pending.size === 2);
+        const [first, second] = runtime.subagents.list();
+        await runtime.subagents.cancel(first!.ref);
+        await waitUntil(() => runtime.waits.list()[0]?.observations.some(one => one.fact === "node-called-off") === true);
+        const held = runtime.waits.list()[0]!;
+        expect(held.state).toBe("waiting");
+        expect(held.observations.map(one => one.status).sort()).toEqual(["failed", "pending"]);
+        const stopped = held.observations.find(one => one.fact === "node-called-off")!;
+        if (mode === "reopened") {
+          expect(runtime.subagents.get(first!.ref)?.unstartedRun).toBe(first!.run.id);
+          expect(stopped.source?.version).toBeUndefined();
+        } else {
+          const step = runtime.boards.get(first!.authority!.board).nodes.find(one => one.id === first!.authority!.node)!;
+          expect(stopped.source?.version).toBe(step.attempts.at(-1)!.id);
+        }
+        await runtime.waits.continueEarly(held.ref.id);
+        const parent = runtime.boards.get(first!.authority!.board).nodes.find(one => one.id === at.collaboration.node)!;
+        expect(parent.continuation?.state).toBe("eligible");
+        await runtime.subagents.continue({ child: first!.ref, history: "session",
+          ...(mode === "reopened" && { renewedRoot: { previous: first!.root!, current: rootRef } }),
+          expected: { parent: { session: session.ref, run: run.ref }, expectedRun: first!.run },
+          start: { ...start, messages: [{ role: "user", text: "CHILD: carry on" }] }, agent: { idempotencyKey: "replace", mode: "build" } });
+        await waitUntil(() => pending.size === (mode === "reopened" ? 1 : 3));
+        expect(runtime.subagents.get(first!.ref)?.run.id).not.toBe(first!.run.id);
+        resume = runtime.startAgentRun({ ...at, session, rootRef, start: { ...start, messages: [{ role: "user", text: "go on" }] },
+          agent: { idempotencyKey: parent.continuation!.requestKey, mode: "build" }, history: "session" }).then(({ run }) => terminal(run));
+        const [end] = await Promise.all([resume, waitUntil(() => bodies.some(one => one.who === "woken"))]);
+        expect(end.type).toBe("completed");
+        expect(runtime.subagents.get(first!.ref)?.state).toBe("running");
+        const sibling = runtime.subagents.get(second!.ref)!;
+        expect(sibling.run.id).toBe(second!.run.id);
+        if (mode === "reopened") expect(sibling.queued).toEqual(second!.queued);
+        else expect(sibling.state).toBe("running");
+        const replies = bodies.filter(one => one.who === "woken");
+        expect(replies).toHaveLength(1);
+        expect(replies[0]!.body).toContain("the wait on your step is over");
+        expect(replies[0]!.body).not.toContain("replacement report");
+      } finally {
+        admission.resolve(() => {});
+        for (const gate of pending.values()) gate.resolve();
+        await resume;
+      }
     }, 40_000);
 
     it.each(["shutdown", "stop", "continued", "bounded"] as const)("returns withdrawn steps without dropping the parent follow-up (%s)", async mode => {

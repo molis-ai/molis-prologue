@@ -584,7 +584,7 @@ export function assembleDeliveryAndWaits(
     // the session's own write entry (once per key).
     material: createContinuationMaterial({ delivery, sessions: { open: ref => scope.runtime.sessions.open(ref) }, access: sessionAccess, clockMs }),
     // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
-    reportsOf: (board, node) => stepReports(boards, subagentRegistry, board, node),
+    reportsOf: (board, node, attempt) => stepReports(boards, subagentRegistry, board, node, attempt),
     ...(input.collaborationHost === undefined ? {} : { host: input.collaborationHost }),
     // A session runs one round at a time: a start is asked for only once it has none going or starting.
     sessionBusy: (session) => scope.startingSessions.has(session) || [...scope.liveRuns.values()].some((run) => run.session === session),
