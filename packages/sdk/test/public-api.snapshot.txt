@@ -9795,6 +9795,7 @@ export type ModelEvent = Readonly<{
     tool?: string;
 }> | Readonly<{
     type: "usage";
+    callId?: string;
     receipt: import("./usage.js").UsageReceipt;
 }> | Readonly<{
     type: "turn-changes";
@@ -9901,6 +9902,7 @@ export type ModelEvent = Readonly<{
     error: import("../../kernel/core/index.js").PrologueError;
 }> | Readonly<{
     type: "cancelled";
+    reason?: "shutdown";
 }>;
 
 model/core/types.d.ts :: ModelMessage
@@ -10463,7 +10465,7 @@ export interface ReplayOutcome {
 }
 
 observability/core/fixtures.d.ts :: TerminalClass
-export type TerminalClass = "completed" | "failed" | "cancelled";
+export type TerminalClass = TerminalRunState;
 
 observability/core/open-work.d.ts :: listOpenWork
 export declare function listOpenWork(sources: OpenWorkSources): Promise<OpenWorkReport>;

@@ -447,36 +447,140 @@ describe("subagent-recovery", () => {
       } finally { gate.resolve(() => {}); await runtime.shutdown(); }
     }, 30_000);
 
-    it.each((["fails", "stop-reply", "stop-all"] as const).flatMap(ends => [[ends, "回来以后"], [ends, "还在做时"]] as const))("派出子任务的那一轮 %s，发生在它%s：做成的那份照样接着做，全停就不接", async (ends, when) => {
+    const openDispatch = (host: PrologueHost) => createRuntime({
+      app: APP, host, preset: "local-agent", network: { model: true },
+      collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } },
+      rules: ASK_WRITE_ALLOW_ORCHESTRATION,
+    });
+
+    // Stop the parent at its next model call, independently of the child's admission.
+    function interruptibleDispatch(clock?: () => number) {
       root = mkdtempSync(join(tmpdir(), "prologue-interrupted-"));
-      mkdirSync(join(root, "project"));
-      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
+      const project = join(root, "project"), storageRoot = join(root, "store");
+      mkdirSync(project);
+      const turns = dispatchThenAnswer("child-output-marker", "kid-1");
+      const nextAnswer = dispatchThenAnswer("second-answer-marker", "kid-2")[1]!;
+      const hostFor = (reopen: boolean) => {
+        const { host } = mixNodeAndScript({ storageRoot, turns: reopen ? [nextAnswer] : [turns[0]!, turns[1]!, nextAnswer] });
+        if (clock) {
+          const read = host.readClock.bind(host);
+          host.readClock = async () => ({ ...await read(), wallTimeMs: clock() });
+        }
+        return host;
+      };
+      const host = hostFor(false);
       const gate = Promise.withResolvers<() => void>(), reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
-      const prepare = mixed.host.prepareModelNetwork;
+      const prepare = host.prepareModelNetwork;
       let asked = 0;
-      mixed.host.prepareModelNetwork = async request => {
+      host.prepareModelNetwork = async request => {
         if (initialTask(new TextDecoder().decode(request.body)) === "Dispatch a child." && ++asked > 1) {
           reached.resolve(); await respond.promise;
           throw createPrologueError("MODEL_NETWORK_FAILED", "model gone");
         }
         return prepare(request);
       };
-      const runtime = await createRuntime({
-        app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
-        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } },
-        rules: ASK_WRITE_ALLOW_ORCHESTRATION,
-      });
-      try {
+      const dispatch = async (runtime: Runtime) => {
         const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
         const started = await runtime.startAgentRun({
-          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({ path: join(root, "project") })).ref,
+          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({ path: project })).ref,
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
             credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
           agent: { idempotencyKey: "interrupted-root", mode: "build" },
           subagents: { admission: "app", onStarted({ defer }) { defer("held-1", gate.promise); } },
         });
         await reached.promise;
-        const child = runtime.subagents.list()[0]!, back = () => vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
+        return { cred, started, child: runtime.subagents.list()[0]! };
+      };
+      return { host, hostFor, prepare, dispatch, gate, respond, project };
+    }
+
+    it.each([10, 0, -10].flatMap(delta => [false, true].map(reopen => ({ delta, reopen }))))(
+      "a new attempt of the same helper wakes its interrupted parent once (clock delta $delta, reopen $reopen)", async ({ delta, reopen }) => {
+        let wall = Date.now();
+        const first = interruptibleDispatch(() => wall);
+        const { project } = first;
+        let host = first.host, runtime = await openDispatch(host);
+        const waiting = Promise.withResolvers<void>(), fail = Promise.withResolvers<void>();
+        try {
+          const { started, child, cred } = await first.dispatch(runtime);
+          const board = child.authority!.board;
+          const step = () => runtime.boards.get(board).nodes.find(node => node.id === "root")!;
+          const back = () => vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
+          first.gate.resolve(() => {});
+          await back();
+          first.respond.resolve();
+          expect((await terminalOf(started.run)).events.at(-1)?.type).toBe("failed");
+          await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
+          const key = step().continuation!.requestKey;
+          const childStep = () => runtime.boards.get(board).nodes.find(item => item.id === child.authority!.node)!;
+          const firstAttempt = childStep().attempts.at(-1)!.id;
+          let credentialRef = cred.ref;
+          if (reopen) {
+            await runtime.shutdown();
+            host = first.hostFor(true);
+            runtime = await openDispatch(host);
+            credentialRef = (await runtime.credentials.write({ label: "second", secret: { plaintext: new TextEncoder().encode("sk-y") } })).ref;
+            expect(step().continuation!.requestKey).toBe(key);
+          }
+          const model = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef };
+          const session = (await runtime.sessions.open(child.parentSession))!;
+          const rootRef = (await runtime.workspace.authorize({ path: project })).ref;
+          const resume = (idempotencyKey: string) => runtime.startAgentRun({
+            session, collaboration: { board: board.id, node: "root" }, rootRef,
+            start: { ...model, messages: [{ role: "user", text: "Go on." }] }, agent: { idempotencyKey, mode: "build" },
+          });
+          const answer = reopen ? host.prepareModelNetwork : first.prepare;
+          host.prepareModelNetwork = async request => {
+            if (new TextDecoder().decode(request.body).includes("Check again.")) return answer(request);
+            waiting.resolve();
+            await fail.promise;
+            throw createPrologueError("MODEL_NETWORK_FAILED", "model gone");
+          };
+          const continued = await resume(key);
+          await waiting.promise;
+          wall += delta;
+          const before = runtime.subagents.get(child.ref)!;
+          const renewedRoot = !reopen || !before.root ? undefined : { previous: before.root,
+            current: (await runtime.workspace.authorize({ path: project, posture: "read-only" })).ref };
+          const next = await runtime.subagents.continue({
+            ...(renewedRoot && { renewedRoot }),
+            child: before.ref, expected: { parent: { session: before.parentSession, run: before.parentRun }, expectedRun: before.run },
+            start: { ...model, messages: [{ role: "user", text: "Check again." }] }, agent: { idempotencyKey: "again", mode: "build" },
+          });
+          expect(next.run.ref.id).not.toBe(before.run.id);
+          expect((await terminalOf(next.run)).events.at(-1)?.type).toBe("completed");
+          await back();
+          fail.resolve();
+          expect((await terminalOf(continued.run)).events.at(-1)?.type).toBe("failed");
+          await vi.waitFor(() => expect(runtime.waits.list()).toHaveLength(2));
+          await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
+          expect(step().continuation!.requestKey).not.toBe(key);
+          // The new report reaches the next model call. Another failure cannot rediscover either result.
+          let received = false;
+          host.prepareModelNetwork = async request => {
+            received ||= new TextDecoder().decode(request.body).includes("second-answer-marker");
+            throw createPrologueError("MODEL_NETWORK_FAILED", "model gone");
+          };
+          const last = await resume(step().continuation!.requestKey);
+          expect((await terminalOf(last.run)).events.at(-1)?.type).toBe("failed");
+          await vi.waitFor(() => expect(step().attempts.at(-1)).toMatchObject({ run: { id: last.run.ref.id }, state: "settled" }));
+          expect(received).toBe(true);
+          expect(runtime.waits.list()).toHaveLength(2);
+          expect(step().continuation?.state).toBe("started");
+          const node = childStep();
+          const versions = runtime.waits.list().map(wait => wait.observations[0]?.source?.version);
+          expect(versions).toContain(firstAttempt);
+          expect(versions).toContain(node.attempts.find(attempt => attempt.run?.id === next.run.ref.id)!.id);
+        } finally { first.gate.resolve(() => {}); first.respond.resolve(); fail.resolve(); await runtime.shutdown(); }
+      }, 30_000,
+    );
+
+    it.each((["fails", "stop-reply", "stop-all"] as const).flatMap(ends => [[ends, "回来以后"], [ends, "还在做时"]] as const))("派出子任务的那一轮 %s，发生在它%s：做成的那份照样接着做，全停就不接", async (ends, when) => {
+      const { host, dispatch, gate, respond, project } = interruptibleDispatch();
+      const runtime = await openDispatch(host);
+      try {
+        const { cred, started, child } = await dispatch(runtime);
+        const back = () => vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
         if (when === "回来以后") { gate.resolve(() => {}); await back(); }
         if (ends !== "fails") started.control.stop("stopped", ends === "stop-reply" ? { replyOnly: true } : undefined);
         respond.resolve();
@@ -492,10 +596,10 @@ describe("subagent-recovery", () => {
         await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
         expect(runtime.waits.list().map(wait => [wait.state, wait.observations.map(one => one.status)])).toEqual([["satisfied", ["satisfied"]]]);
         // The model stays gone: the run that goes on from it fails as well, and does not start another.
-        mixed.host.prepareModelNetwork = async () => { throw createPrologueError("MODEL_NETWORK_FAILED", "model gone"); };
+        host.prepareModelNetwork = async () => { throw createPrologueError("MODEL_NETWORK_FAILED", "model gone"); };
         const next = await runtime.startAgentRun({
           session: (await runtime.sessions.open(child.parentSession))!, collaboration: { board: child.authority!.board.id, node: "root" },
-          rootRef: (await runtime.workspace.authorize({ path: join(root, "project") })).ref,
+          rootRef: (await runtime.workspace.authorize({ path: project })).ref,
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
             credentialRef: cred.ref, messages: [{ role: "user", text: "Go on." }] },
           agent: { idempotencyKey: step().continuation!.requestKey, mode: "build" },
@@ -2048,7 +2152,7 @@ describe("subagent-writeback", () => {
   function scriptedNodeHost(
     storageRoot: string,
     script: Readonly<Record<Who, readonly (readonly string[])[]>>,
-    hold?: (who: Who) => Promise<void> | undefined,
+    hold?: (who: Who, id: string) => Promise<void> | undefined,
   ) {
     const node = createNodeHost({ storageRoot });
     const counters: Record<Who, number> = { parent: 0, child: 0, woken: 0 };
@@ -2075,7 +2179,7 @@ describe("subagent-writeback", () => {
         const nth = counters[who];
         counters[who] += 1;
         bodies.push({ who, body });
-        await hold?.(who);
+        await hold?.(who, exec.handle.id);
         const frames = script[who][nth];
         if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${nth} for ${who}`);
         for (const frame of frames) exec.onFrame(frame);
@@ -2112,7 +2216,7 @@ describe("subagent-writeback", () => {
     }
   }
 
-  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost } = {}) {
+  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly config?: { waits: { maxConditions: number } } } = {}) {
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -2140,6 +2244,28 @@ describe("subagent-writeback", () => {
     calls("c1", "dispatch-subagent", { instruction: "CHILD: look around", tools: [], idempotencyKey: "kid", ...extra });
 
   describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Session）", () => {
+    it("records shutdown for both the live parent and the child it cancels", async () => {
+      const storageRoot = temp("wb-shutdown-"), held = deferred();
+      let parentCalls = 0;
+      const { host, bodies } = scriptedNodeHost(storageRoot, {
+        parent: [dispatchChild({ background: true }), says("late parent")],
+        child: [says("late child")], woken: [],
+      }, who => who === "child" || (who === "parent" && ++parentCalls === 2) ? held.promise : undefined);
+      const { runtime, session, start, rootRef } = await boot({ ...host, async cancelModelNetwork() { held.resolve(); } });
+      const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start,
+        agent: { idempotencyKey: "close-family", mode: "build" } });
+      await waitUntil(() => parentCalls === 2 && bodies.some(b => b.who === "child"));
+      const child = runtime.subagents.list()[0]!;
+      await runtime.shutdown();
+      const next = await boot(createNodeHost({ storageRoot }));
+      for (const attempt of [{ session: session.ref, run: run.ref }, child]) {
+        const reopened = (await next.runtime.sessions.open(attempt.session))!;
+        const events = await reopened.replay(attempt.run);
+        expect(events.at(-1)).toEqual({ type: "cancelled", reason: "shutdown" });
+      }
+      expect(bodies).toHaveLength(3);
+    }, 30_000);
+
     it.each([false, true])("并发开跑只消费一次注入（跨 Runtime：%s）", async (across) => {
       const { host, bodies } = scriptedNodeHost(temp("wb-consume-"), { parent: [says("one"), says("two")], child: [], woken: [] });
       const { runtime, session, start } = await boot(host);
@@ -2176,6 +2302,125 @@ describe("subagent-writeback", () => {
       expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
     });
+
+    async function waitingForDecision(stop: boolean) {
+      const held = deferred(), release = deferred();
+      let wall = Date.now(), turns = 0;
+      const { host } = scriptedNodeHost(temp("wb-ask-"), {
+        parent: [dispatchChild({ background: true, tools: ["ask-user"] })],
+        child: [calls("first", "ask-user", { purpose: "person", why: "Which project?" }),
+          calls("second", "ask-user", { purpose: "information", why: "Which month?" })],
+        woken: [says("heard the second question")],
+      }, who => {
+        if (who === "parent" && ++turns > 1) { held.resolve(); return release.promise; }
+        return undefined;
+      });
+      const read = host.readClock.bind(host);
+      host.readClock = async () => ({ ...await read(), wallTimeMs: wall });
+      const { runtime, session, rootRef, start } = await boot(host);
+      const at = await bound(runtime, session);
+      const { run, control } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "questions", mode: "build" } });
+      try {
+        await held.promise;
+        const helper = runtime.subagents.list()[0]!;
+        const current = () => runtime.effects.pendings.openOf(helper.session.id)[0];
+        await vi.waitFor(() => expect(current()?.kind).toBe("text"));
+        expect(current()?.purpose).toBeUndefined();
+        const first = current()!;
+        const ending = terminal(run);
+        if (stop) control.stop("stopped", { replyOnly: true });
+        release.resolve();
+        expect((await ending).type).toBe(stop ? "cancelled" : "failed");
+        const wait = () => runtime.waits.list()[0];
+        await vi.waitFor(() => expect(wait()?.state).toBe("waiting"));
+        const step = () => runtime.boards.get(helper.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+        expect(step().continuation?.state).toBe("armed");
+        expect(wait()?.observations[0]).toMatchObject({ status: "pending", source: { ref: first.ref.id } });
+        return { host, runtime, at, session, helper, first, current, wait, step, advance(delta: number) { wall += delta; } };
+      } finally { release.resolve(); }
+    }
+
+    it("a waiting decision survives a reopen before the person answers", async () => {
+      const { runtime, wait, host, helper, at, first } = await waitingForDecision(false);
+      const id = wait()!.ref.id;
+      await runtime.shutdown();
+      const reopened = await boot(host);
+      const currentStep = () => reopened.runtime.boards.get(helper.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+      const before = (await reopened.runtime.sessions.inspectRecovery(helper.session)).runs.find(one => one.ref.id === helper.run.id)!;
+      expect(before.canAnswer).toBe(true);
+      expect(currentStep().continuation?.state).toBe("armed");
+      expect(reopened.runtime.waits.get(id)?.state).toBe("waiting");
+      expect(reopened.runtime.waits.get(id)?.observations[0]?.source?.ref).toBe(first.ref.id);
+    }, 30_000);
+
+    it.each([10, 0, -10].flatMap(delta => [false, true].map(stop => ({ delta, stop }))))(
+      "a later question to the parent follows one for the person (clock delta $delta, reply stop $stop)", async ({ delta, stop }) => {
+        const { runtime, host, session, at, helper, first, current, wait, step, advance } = await waitingForDecision(stop);
+        advance(delta);
+        expect(await runtime.answerAndContinue({ session: helper.session, run: helper.run, pending: first.ref,
+          answer: { kind: "text", text: "May" } })).toEqual({ status: "delivered" });
+        await vi.waitFor(() => expect(current()?.purpose).toBe("information"));
+        const second = current()!;
+        expect(second.ref.id).not.toBe(first.ref.id);
+        await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"), { timeout: 4000 });
+        expect(wait()?.observations[0]).toMatchObject({ fact: "node-asks", source: { ref: second.ref.id } });
+        const key = step().continuation!.requestKey, original = wait()!.ref.id;
+        await runtime.shutdown();
+        const reopened = await boot(host);
+        const same = (await reopened.runtime.sessions.open(session.ref))!;
+        const next = await reopened.runtime.startAgentRun({ session: same, collaboration: at.collaboration, rootRef: reopened.rootRef,
+          start: { ...reopened.start, messages: [{ role: "user", text: "resume: subagent" }] }, agent: { idempotencyKey: key, mode: "build" }, history: "session" });
+        expect((await terminal(next.run)).type).toBe("completed");
+        const waits = () => reopened.runtime.waits.list();
+        await vi.waitFor(() => expect(waits()).toHaveLength(2));
+        expect(reopened.runtime.waits.get(original)).toMatchObject({ state: "satisfied", observations: [{ source: { ref: second.ref.id } }] });
+        expect(waits().find(one => one.ref.id !== original)?.state).toBe("waiting");
+      }, 30_000);
+
+    it("a question left for the person stays theirs when another helper wakes the parent", async () => {
+      const held = deferred(), release = deferred(), ask = deferred();
+      let turns = 0, callsToChildren = 0;
+      const { host } = scriptedNodeHost(temp("wb-person-"), {
+        parent: ["A", "B"].map(key => dispatchChild({ instruction: "CHILD: " + key, idempotencyKey: key, tools: ["ask-user"], background: true })),
+        child: [calls("one", "ask-user", { why: "Your decision?", purpose: "person" }),
+          calls("two", "ask-user", { why: "Which report?", purpose: "information" })],
+        woken: [says("heard the question about the report")],
+      }, who => {
+        if (who === "parent" && ++turns === 3) { held.resolve(); return release.promise; }
+        if (who === "child" && ++callsToChildren === 2) return ask.promise;
+        return undefined;
+      });
+      const { runtime, session, rootRef, start } = await boot(host);
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "questions", mode: "build" } });
+      const ending = terminal(run);
+      try {
+        await held.promise;
+        const helpers = runtime.subagents.list();
+        const open = () => helpers.flatMap(child => runtime.effects.pendings.openOf(child.session.id));
+        await vi.waitFor(() => expect(open()).toHaveLength(1));
+        const original = open()[0]!.ref.id;
+        release.resolve();
+        expect((await ending).type).toBe("failed");
+        await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).toBe("waiting"));
+        const previous = runtime.waits.list()[0]!.ref.id;
+        ask.resolve();
+        const step = () => runtime.boards.get(helpers[0]!.authority!.board).nodes.find(node => node.id === at.collaboration.node)!;
+        await vi.waitFor(() => expect(step().continuation?.state).toBe("eligible"));
+        const second = open().find(item => item.purpose === "information")!;
+        expect(runtime.waits.get(previous)?.observations.some(one => one.status === "satisfied" && one.source?.ref === second.ref.id)).toBe(true);
+        const next = await runtime.startAgentRun({ ...at, rootRef,
+          start: { ...start, messages: [{ role: "user", text: "resume: subagent" }] },
+          agent: { idempotencyKey: step().continuation!.requestKey, mode: "build" }, history: "session" });
+        expect((await terminal(next.run)).type).toBe("completed");
+        await vi.waitFor(() => expect(runtime.waits.list()).toHaveLength(2));
+        const now = runtime.waits.list().find(one => one.ref.id !== previous)!;
+        expect(open().some(q => q.ref.id === original)).toBe(true);
+        expect(now.state).toBe("waiting");
+        expect(now.observations.some(one => one.status === "pending" && one.source?.ref === original)).toBe(true);
+        expect(step().continuation?.state).toBe("armed");
+      } finally { release.resolve(); ask.resolve(); }
+    }, 30_000);
 
     it.each(["parked", "queued"] as const)("RR-07 领取前重启，第二个孩子仍能叫醒同一步骤 %s", async mode => {
       const gates = [deferred(), deferred()], admission = Promise.withResolvers<() => void>();
@@ -2258,6 +2503,80 @@ describe("subagent-writeback", () => {
       // 真磁盘上同一条 Session 现在有两跑——目录里数得出来。
       const listed = (await runtime.sessions.list()).sessions.find((one) => one.ref.id === session.ref.id);
       expect(listed?.runs).toBe(2);
+    }, 40_000);
+
+    it.each(["shutdown", "stop", "continued", "bounded"] as const)("returns withdrawn steps without dropping the parent follow-up (%s)", async mode => {
+      const storageRoot = temp("wb-return-");
+      const pending = new Map<string, ReturnType<typeof deferred>>();
+      const { host, bodies } = scriptedNodeHost(storageRoot, {
+        parent: ["a", "b"].map(idempotencyKey => dispatchChild({ background: true, idempotencyKey })).concat([says("delegated")]),
+        child: [says("late"), says("late"), says("late")], woken: [],
+      }, (who, id) => {
+        if (who !== "child") return;
+        const gate = deferred();
+        pending.set(id, gate);
+        return gate.promise;
+      });
+      const { runtime, session, rootRef, start } = await boot({ ...host, async cancelModelNetwork({ id }) { pending.get(id)?.resolve(); } }, {
+        ...(mode === "bounded" && { config: { waits: { maxConditions: 1 } } }), collaborationHost: {
+        async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; },
+      } });
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "return-both", mode: "build" },
+        subagents: { admission: "app", onStarted() {} } });
+      expect((await terminal(run)).type).toBe("completed");
+      await waitUntil(() => bodies.filter(one => one.who === "child").length === 2);
+      let children = runtime.subagents.list();
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.on).toHaveLength(mode === "bounded" ? 1 : 2));
+      const wait = runtime.waits.list()[0]!;
+      expect(wait.state).toBe("waiting");
+      expect(children.map(child => child.state)).toEqual(["running", "running"]);
+      try {
+        if (mode === "bounded") {
+          const watched = wait.on[0]!;
+          if (watched.kind !== "node") throw new Error("expected a child node");
+          const first = children.find(one => one.authority?.node === watched.node)!;
+          await runtime.subagents.cancel(first.ref);
+          await vi.waitFor(() => {
+            expect(runtime.waits.get(wait.ref.id)?.state).toBe("failed");
+            const step = runtime.boards.get(first.authority!.board).nodes.find(one => one.id === at.collaboration.node);
+            expect(step?.continuation?.state).toBe("eligible");
+          });
+          expect(runtime.subagents.list().filter(one => one.state === "running")).toHaveLength(1);
+          return;
+        }
+        if (mode === "continued") {
+          const first = children[0]!;
+          await runtime.subagents.cancel(first.ref);
+          expect(runtime.waits.get(wait.ref.id)?.state).toBe("waiting");
+          await runtime.subagents.continue({ child: first.ref, history: "session",
+            expected: { parent: { session: session.ref, run: run.ref }, expectedRun: first.run },
+            start: { ...start, messages: [{ role: "user", text: "CHILD: carry on" }] }, agent: { idempotencyKey: "resume", mode: "build" } });
+          await waitUntil(() => pending.size === 3);
+          children = runtime.subagents.list();
+          expect(runtime.subagents.get(first.ref)?.run.id).not.toBe(first.run.id);
+        }
+        if (mode === "stop") await Promise.all(children.map(child => runtime.subagents.cancel(child.ref)));
+        await runtime.shutdown();
+        runtimes.pop();
+      } finally { for (const gate of pending.values()) gate.resolve(); }
+      const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+      runtimes.push(again);
+      await again.sessions.open(session.ref);
+      for (const child of children) {
+        expect(again.subagents.get(child.ref)?.state).toBe("cancelled");
+        const step = child.authority!;
+        const node = again.boards.get(step.board).nodes.find(one => one.id === step.node);
+        expect(node?.assignee?.id).toBe(session.ref.id);
+        expect(node?.generation).toBe(step.generation + 1);
+      }
+      const parent = again.boards.get(mintRef("task-board", at.collaboration.board)).nodes.find(one => one.id === at.collaboration.node);
+      expect(parent?.continuation?.state).toBe("eligible");
+      expect(again.waits.get(wait.ref.id)).toMatchObject({ state: "failed", observations: [
+        { fact: "node-called-off" }, { fact: "node-called-off" },
+      ] });
+      expect((await again.sessions.list()).sessions.find(one => one.ref.id === session.ref.id)?.runs).toBe(1);
+      expect(again.ledgerFailures).toEqual([]);
     }, 40_000);
 
     it("父跑先收工：孩子的回报写进父 Session 的注入区，换一个 Runtime 读回来还在", async () => {

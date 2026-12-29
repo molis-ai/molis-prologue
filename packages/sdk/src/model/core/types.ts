@@ -577,8 +577,11 @@ export type ModelEvent =
    *
    * 缓存读写记成**单独字段**，不摊进输入：摊进去的话「这次省了多少」
    * 就再也算不出来，而那正是开缓存的全部理由。
+   *
+   * Run 用 `callId` 标明这次调用，和最后的 `usage-recorded.callId` 相同。
+   * 单独使用协议解析器时没有 Host 调用编号。
    */
-  | Readonly<{ type: "usage"; receipt: import("./usage.js").UsageReceipt }>
+  | Readonly<{ type: "usage"; callId?: string; receipt: import("./usage.js").UsageReceipt }>
   /**
    * 这一轮工具批次**真的**写过哪些文件：路径、写后字节数、盘上字节的
    * SHA-256、检查点 id——从写入回执算出来，不靠模型口头汇报。只读的
@@ -706,7 +709,8 @@ export type ModelEvent =
       yielded?: readonly import("../../kernel/core/index.js").ExactRef<"subagent">[];
     }>
   | Readonly<{ type: "failed"; error: import("../../kernel/core/index.js").PrologueError }>
-  | Readonly<{ type: "cancelled" }>;
+  /** Only a cancellation initiated by Runtime shutdown has a reason. */
+  | Readonly<{ type: "cancelled"; reason?: "shutdown" }>;
 
 /** 未知帧留多少字节。够查，不够把整条流搬进事件账。 */
 export const UNKNOWN_FRAME_LIMIT = 512;

@@ -5,12 +5,38 @@ import type { BackgroundRegistry } from "./background.js";
 import { boardAllows, type BoardAccess } from "./board-access.js";
 import { sessionTreeDescendants } from "./session-tree.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { RunBoard } from "./taskboard.js";
+import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
 import type { WaitSources } from "./waits.js";
+
+/** Dispatch and observation must agree on which open request belongs to this step. Approvals belong to their effects. */
+export function openQuestion(pendings: readonly Pending[]) {
+  return pendings.filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+}
+
+/** A handover preserves the last attempt, but it no longer belongs to the current holder. */
+function stillHeld(step: TaskNode, attempt: NodeAttempt): boolean {
+  return step.assignee?.kind === "session" && step.assignee.id === attempt.session.id && step.generation === attempt.generation;
+}
+
+function directParent(boards: Pick<RunBoard, "get" | "attemptOf">, run: string) {
+  const at = boards.attemptOf({ kind: "run", id: run, revision: 1 });
+  if (!at) return;
+  const nodes = boards.get(at.board).nodes;
+  const child = nodes.find(one => one.id === at.node && one.generation === at.generation);
+  const parent = child?.parent && nodes.find(one => one.id === child.parent);
+  return parent && parent.assignee?.kind === "session"
+    ? { session: parent.assignee.id, generation: parent.generation } : undefined;
+}
+
+/** Offering and opening an information request use the same live, distinct recipient. */
+export function questionParentOf(boards: RunBoard, run: string, session: string | undefined) {
+  const parent = directParent(boards, run);
+  return parent?.session === session ? undefined : parent;
+}
 
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">, delivery: Pick<DeliveryBox, "factsAt" | "replyTo">,
-  boards: Pick<RunBoard, "get">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
+  boards: Pick<RunBoard, "get" | "attemptOf">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
   subagentRegistry: Pick<SubagentRegistry, "links" | "linkForSession" | "reportOf" | "settledOf">, parents: ReadonlyMap<string, string>, access: BoardAccess | undefined): WaitSources {
   return {
     // A step on another board: the App's board rule says whether this session may read it.
@@ -41,12 +67,19 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       }
     },
     // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
-    question: (board, node) => {
+    question: (board, node, dispatcher) => {
       let step;
       try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
       if (step?.assignee?.kind !== "session") return undefined;
-      const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-      return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
+      const asked = openQuestion(effects.pendings.openOf(step.assignee.id));
+      if (!asked) return;
+      // A manual observation follows the holder. A dispatcher's automatic wait follows the assigned work.
+      const attempt = step.attempts.at(-1), run = asked.origin?.run;
+      if (dispatcher && attempt && (!stillHeld(step, attempt) || attempt.run?.id !== run)) return;
+      const child = dispatcher && run && subagentRegistry.linkForSession(step.assignee.id, run);
+      const forPerson = child && child.parentSession.id === dispatcher && child.authority?.board.id === board
+        && asked.purpose !== "information" && directParent(boards, child.run.id)?.session === child.session.id;
+      return { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs, ...(forPerson && { forPerson: true }) };
     },
     // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the
     // approval it answered and links the effect to a new one, so the effect's current approval is the one that says how it
@@ -62,7 +95,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       const state = approvalWaitState(effect);
       return state === undefined ? undefined : { kind: question.kind, ...state, ...session };
     },
-    node: (board, node) => {
+    node: (board, node, waiter) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
         // A refused attempt can lack a Run and displace the only retained attempt. Use its session,
@@ -72,6 +105,10 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         const returned = child && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
           && child.authority?.board.id === board && child.authority.node === node
           && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
+        // A child may open a descendant. Its exact session and run identify the attempt there, even though
+        // authority.node still names the step it was given. A reservation has not run yet.
+        const observed = child && attempt?.run && child.authority?.board.id === board && child.parentSession.id === waiter
+          && !child.queued && child.unstartedRun !== child.run.id && (returned || (found && stillHeld(found, attempt)));
         // The board may hand back a live cancellation before the registry settles.
         // Conversely recovery may know the outcome only from the exact child's report.
         const queued = returned && child.queued;
@@ -89,6 +126,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
         const report = finishedStep || back ? subagentRegistry.reportOf(child.ref) : undefined;
         const reporting = (finishedStep || back) && !report && !!subagentRegistry.settledOf(child.ref);
         return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }),
+          ...(observed && { attempt: attempt.id }),
           ...(reporting && { reportingTo: child.parentSession.id }), ...(back && report?.state === "completed" && { answered: true as const }),
           ...((withdrawn || report?.state === "cancelled") && { withdrawn: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };

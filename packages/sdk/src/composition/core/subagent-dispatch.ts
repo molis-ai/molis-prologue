@@ -357,7 +357,7 @@ export function subagentDispatcher(deps: {
           try {
             cell = await openDispatchIntent({
               store: plan.boards.store,
-              now: plan.boards.now,
+              now: async () => (await runtime.readClock()).wallTimeMs,
               assertParent,
               plan,
               step,

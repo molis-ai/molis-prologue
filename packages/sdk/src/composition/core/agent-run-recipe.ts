@@ -4,7 +4,7 @@
  * 两段都是同步的、都不产生外部副作用。冻出来的 `resolved` 是后面幂等提交和整个 Run 认的那一份。
  */
 
-import { questionParentOf } from "./agent-question.js";
+import { questionParentOf } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { bindAgentEffects } from "../../agent/core/index.js";
 import { defaultExecutor, freezeCharacter, hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
@@ -709,9 +709,9 @@ export function bindAgentTools(
     // Ask a delegated model to choose explicitly. Absent purpose still belongs to the person.
     const ask = offered.findIndex(tool => tool.name === "ask-user");
     if (ask >= 0 && runCells.collaboration && runCells.currentRunId) {
-      const parent = questionParentOf(scope.boards, runCells.currentRunId);
+      const parent = questionParentOf(scope.boards, runCells.currentRunId, session.ref.id);
       const tool = offered[ask]!;
-      if (parent && parent.session !== session.ref.id) offered[ask] = {
+      if (parent) offered[ask] = {
         ...tool, description: "Request a missing fact from the delegating agent or ask the person for a decision.",
         parameters: { ...tool.parameters, required: ["why", "purpose"] },
       };

@@ -619,7 +619,55 @@ describe("steer-receipts-node", () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function fixture() {
+  for (const driver of ["session", "agent"] as const) {
+    it.each(["completed", "cancelled"] as const)("shutdown joins the terminal write without delaying cancellation before dispatch (%s, " + driver + ")", async outcome => {
+      const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      const checking = Promise.withResolvers<void>(), allow = Promise.withResolvers<void>();
+      let armed = false;
+      const f = await fixture({ beforeWrite({ entries }) {
+        if (armed && entries.some(e => e.kind === "runs") && entries.some(e => e.kind === "sessions")) {
+          armed = false;
+          writing.resolve();
+          return release.promise;
+        }
+      } });
+      const session = await f.runtime.sessions.create();
+      const run = driver === "session" ? await session.startRun(f.start)
+        : (await f.runtime.startAgentRun({ session, start: f.start, agent: { idempotencyKey: "joining", toolNames: [] } })).run;
+      const seen: ModelEvent[] = [];
+      run.subscribe(event => seen.push(event));
+      await waitFor(() => seen.find(event => event.type === "text-delta"), "a live response");
+      const other = await f.runtime.sessions.create({ ephemeral: true, beforeSingleDispatch: async () => {
+        checking.resolve();
+        await allow.promise;
+      } });
+      const second = await other.startRun(f.start);
+      await checking.promise;
+      armed = true;
+      const stop = outcome === "cancelled" ? run.cancel() : f.release();
+      await writing.promise;
+      try {
+        expect(run.state).toBe(outcome);
+        expect(seen.some(isTerminal)).toBe(false);
+        const closing = f.runtime.shutdown();
+        setImmediate(() => allow.resolve());
+        await waitFor(() => second.state === "running" ? undefined : second.state, "the second run to stop");
+        release.resolve();
+        const [receipt] = await Promise.all([closing, stop]);
+        expect(f.bodies).toHaveLength(1);
+        expect(second.state).toBe("cancelled");
+        expect(receipt).toEqual({ cancelled: 1, reconcileRequired: 0 });
+      } finally { allow.resolve(); release.resolve(); }
+      const next = await f.open();
+      const replay = await (await next.sessions.open(session.ref))!.replay(run.ref);
+      // The held stream ends without a provider finish reason. Only the raw Session exposes that fact.
+      const expected = outcome === "completed" && driver === "session" ? { type: outcome, stopReason: "unknown" } : { type: outcome };
+      expect(replay.filter(isTerminal)).toEqual([expected]);
+      expect(seen.filter(isTerminal)).toEqual(replay.filter(isTerminal));
+    }, 30_000);
+  }
+
+  async function fixture(storageGuard?: Parameters<typeof createRuntime>[0]["storageGuard"]) {
     const home = mkdtempSync(join(tmpdir(), "prologue-steer-receipts-"));
     dirs.push(home);
     const bodies: string[] = [];
@@ -651,6 +699,7 @@ describe("steer-receipts-node", () => {
         app: APP,
         host: createNodeHost({ storageRoot }),
         preset: "local-agent",
+        ...(storageGuard && { storageGuard }),
         network: { model: true, loopback: true },
       });
       closers.push(() => runtime.shutdown().then(() => undefined));
@@ -671,6 +720,27 @@ describe("steer-receipts-node", () => {
         messages: [{ role: "user" as const, text: "go" }],
       },
     };
+  }
+
+  for (const driver of ["session", "agent"] as const) {
+    it.each(["shutdown", "cancel", "cancel-then-shutdown", "shutdown-then-cancel"] as const)("only Runtime shutdown marks a cancelled attempt (%s, " + driver + ")", async mode => {
+      const f = await fixture();
+      const session = await f.runtime.sessions.create();
+      const run = driver === "session" ? await session.startRun(f.start)
+        : (await f.runtime.startAgentRun({ session, start: f.start, agent: { idempotencyKey: "close-live", toolNames: [] } })).run;
+      const seen: ModelEvent[] = [];
+      run.subscribe(event => seen.push(event));
+      await waitFor(() => seen.find(event => event.type === "text-delta"), "a live network response");
+      if (mode === "cancel") await run.cancel();
+      const stopped = mode === "cancel-then-shutdown" ? run.cancel() : undefined;
+      await Promise.all([stopped, f.runtime.shutdown(), mode === "shutdown-then-cancel" && run.cancel()]);
+      const expected = mode === "shutdown" || mode === "shutdown-then-cancel" ? { type: "cancelled", reason: "shutdown" } : { type: "cancelled" };
+      const reopened = await f.open();
+      const again = (await reopened.sessions.open(session.ref))!;
+      expect((await again.replay(run.ref)).filter(isTerminal)).toEqual([expected]);
+      expect(seen.filter(isTerminal)).toEqual([expected]);
+      expect(f.bodies).toHaveLength(1);
+    }, 30_000);
   }
 
   describe("✅ 输入回执：真实 HTTP 流", () => {
@@ -712,6 +782,8 @@ describe("steer-receipts-node", () => {
 
       const usage = events.flatMap((e) => (e.type === "usage-recorded" ? [e.callId] : []));
       expect(usage).toHaveLength(2);
+      expect(usage[0]).not.toBe(usage[1]);
+      expect(events.flatMap(e => e.type === "usage" ? [e.callId] : [])).toEqual(usage);
       expect(events.filter((e) => e.type === "steer-read")).toEqual([
         { type: "steer-read", steerIds: [kept.steerId, note.steerId], callId: usage[1] },
       ]);
@@ -728,6 +800,7 @@ describe("steer-receipts-node", () => {
       const again2 = (await reopened.sessions.open(session.ref))!;
       const replayed = await again2.replay(run.ref);
       expect(projectInputReceipts(replayed)).toEqual(receipts);
+      expect(replayed.flatMap(e => e.type === "usage" ? [e.callId] : [])).toEqual(usage);
     }, 30_000);
   });
 

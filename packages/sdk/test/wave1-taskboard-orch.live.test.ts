@@ -589,6 +589,238 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 20_000);
 
+  it.each([
+    "assigned", "descendant", "reopen", "interrupted", "split first", "wait first",
+    "transfer before", "transfer after", "transfer twice", "assigned reply", "descendant reply", "cancel after report",
+  ] as const)("the dispatcher follows the assignment and a helper cannot ask itself for information (%s)", async mode => {
+    const storageRoot = tempDir("prologue-w1-child-question-");
+    const split = mode === "split first" || mode === "wait first";
+    const reportFirst = mode === "assigned reply" || mode === "descendant reply" || mode === "cancel after report";
+    const begin = Promise.withResolvers<void>(), work = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+    let runtime!: Runtime, board = "", step = "", sent = false, ready = false, reported = false, replying = false;
+    const server = await startModelServer(async (_body, user) => {
+      if (user.includes("NEW-WORKER")) return openaiSay("received");
+      if (user.includes("OTHER-QUESTION")) return openaiToolCall("other", "ask-user", { purpose: "person", why: "What colour?" });
+      if (user.includes("ANSWER-RECEIVED")) {
+        await reply.promise;
+        return openaiSay("all receipts present");
+      }
+      if (!user.includes("CHECK-RECEIPTS")) {
+        if (!sent) {
+          sent = true;
+          return openaiToolCall("send", "dispatch-subagent", { instruction: "CHECK-RECEIPTS", idempotencyKey: "check", background: true, tools: ["board-plan", "board-open", "board-report", "ask-user"] });
+        }
+        if (mode !== "wait first") await until(() => ready, "the helper holds its step");
+        if (mode === "transfer before") await begin.promise;
+        return openaiSay("handed out");
+      }
+      if (mode === "wait first") await begin.promise;
+      const ref = mintRef("task-board", board), current = runtime.boards.get(ref);
+      if (!step) {
+        step = runtime.subagents.list()[0]!.authority!.node;
+        if (mode !== "assigned" && mode !== "assigned reply") {
+          const parent = step;
+          step += ".receipts";
+          return openaiToolCall("plan", "board-plan", { version: current.version, nodes: [
+            { id: step, parent, title: "receipts", ...NODE },
+            ...(split ? [{ id: step + ".more", parent, title: "invoices", ...NODE }] : []),
+          ] });
+        }
+      } else if (current.nodes.find(one => one.id === step)?.state === "ready") return openaiToolCall("open", "board-open", { node: step });
+      if (!ready) {
+        ready = true;
+        await work.promise;
+        if (!split && !reportFirst) return openaiToolCall("question", "ask-user", { purpose: "information", why: "Which receipts?" });
+      }
+      if (!reported) {
+        reported = true;
+        return openaiToolCall("report", "board-report", { board, version: current.version, node: step, note: "checked May", state: "succeeded" });
+      }
+      if (reportFirst) { replying = true; await reply.promise; }
+      if (!split) return openaiSay("all receipts present");
+      if (current.nodes.find(one => one.id === step + ".more")?.state === "ready")
+        return openaiToolCall("invoices", "board-open", { node: step + ".more" });
+      return openaiToolCall("question", "ask-user", { purpose: "information", why: "Which invoices?" });
+    });
+    let block = false, missed = false;
+    const boot = () => {
+      const host = createNodeHost({ storageRoot }), commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async row => {
+        if (block && row.kind.endsWith("~waits")) {
+          missed = true;
+          throw createPrologueError("STORAGE_UNAVAILABLE", "the question is saved before the observation");
+        }
+        return commit(row);
+      };
+      return createRuntime({ app: APP, host, preset: "local-agent",
+        network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+        collaborationHost: { async admitDispatch() { return { admit: true }; } },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    };
+    runtime = await boot();
+    try {
+      const session = await runtime.sessions.create(), cred = await runtime.credentials.write({ label: "k", secret: { plaintext: freshSecret() } });
+      const task = await boardOf(runtime.boards, { keepFinished: 10, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
+      board = task.ref.id;
+      const { run } = await runtime.startAgentRun({ session, collaboration: { board, node: "root" },
+        start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: cred.ref, messages: [{ role: "user", text: "check the figures" }] },
+        agent: { idempotencyKey: "handoff", mode: "build" } });
+      const wait = () => runtime.waits.list({ session: session.ref.id }).find(one => one.scope.kind === "board-step")!;
+      if (mode === "transfer before" || mode === "transfer after" || mode === "transfer twice") {
+        await until(() => ready, "the helper opened the other step");
+        const worker = runtime.subagents.list()[0]!, original = worker.authority!.node;
+        const other = await runtime.sessions.create();
+        await runtime.startAgentRun({ session: other,
+          start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: cred.ref, messages: [{ role: "user", text: "OTHER-QUESTION" }] },
+          agent: { idempotencyKey: "other", mode: "build" } });
+        const question = () => runtime.effects.pendings.openOf(other.ref.id)[0];
+        await until(() => !!question(), "the new owner has an unrelated question");
+        const pending = question()!.ref.id;
+        if (mode !== "transfer before") await until(() => wait()?.state === "waiting", "old wait");
+        let from = worker.session;
+        if (mode === "transfer twice") {
+          const next = await runtime.sessions.create();
+          await runtime.boards.handOver({ ref: task.ref, nodeId: original, from, to: next.ref, note: "transfer", atMs: Date.now() });
+          const replacement = await runtime.startAgentRun({ session: next, collaboration: { board, node: original },
+            start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: cred.ref, messages: [{ role: "user", text: "NEW-WORKER" }] },
+            agent: { idempotencyKey: "take", mode: "build" } });
+          expect((await waitTerminal(replacement.run)).type).toBe("completed");
+          from = next.ref;
+        }
+        await runtime.boards.handOver({ ref: task.ref, nodeId: original, from, to: other.ref, note: "transfer", atMs: Date.now() });
+        begin.resolve();
+        expect((await waitTerminal(run)).type).toBe("completed");
+        const explicit = await runtime.waits.arm({ session: session.ref, reason: "observe the new holder", arrangement: {
+          scope: { kind: "session", session: session.ref }, mode: "all", until: "settled", early: true, on: [{ kind: "node", board, node: original, asks: {} }] } });
+        expect(explicit.wait.observations[0]?.source?.ref).toBe(pending);
+        await until(() => !!wait(), "the wait was registered");
+        await runtime.boards.report({ ref: task.ref, expectedVersion: runtime.boards.get(task.ref).version, nodeId: original,
+          by: undefined, app: true, note: "work ended", to: "failed", atMs: Date.now() });
+        await until(() => wait()?.state !== "waiting", "the assignment ended");
+        expect(wait().observations[0]?.source).toBeUndefined();
+        expect(wait().observations[0]?.status).toBe("failed");
+        return;
+      }
+      expect((await waitTerminal(run)).type).toBe("completed");
+      const at = (id: string) => runtime.boards.get(task.ref).nodes.find(one => one.id === id)!;
+      await until(() => at("root").continuation?.state === "armed", "waiting for the helper");
+      const child = runtime.subagents.list()[0]!, assigned = child.authority!.node;
+      begin.resolve();
+      await until(() => ready, "the helper holds its step");
+      block = mode === "interrupted";
+      work.resolve();
+      const observeReport = async () => {
+        expect(at(step).state).toBe("succeeded");
+        const observer = await runtime.sessions.create();
+        const other = await runtime.waits.arm({ session: observer.ref, reason: "observe receipts", arrangement: {
+          scope: { kind: "session", session: observer.ref }, mode: "all", until: "settled", early: true, on: [{ kind: "node", board, node: step }] } });
+        expect(other.wait.observations[0]?.status).toBe("satisfied");
+        expect(other.wait.observations[0]?.source).toBeUndefined();
+      };
+      if (reportFirst) {
+        await until(() => replying, "the helper still owes its reply");
+        expect(wait().on).toMatchObject([{ kind: "node", node: assigned }]);
+        expect(wait().state).toBe("waiting");
+        expect(at("root").continuation?.state).toBe("armed");
+        if (mode === "cancel after report") {
+          await runtime.subagents.cancel(child.ref);
+          expect(runtime.subagents.get(child.ref)?.state).toBe("cancelled");
+          await observeReport();
+          await until(() => wait().state !== "waiting", "the helper stopped");
+          expect(wait().observations[0]?.fact).toBe("node-called-off");
+          return;
+        }
+        await observeReport();
+        reply.resolve();
+        await until(() => at("root").continuation?.state === "eligible", "the reply reached the dispatcher");
+        expect(wait().observations[0]).toMatchObject({ status: "satisfied", source: { version: at(assigned).attempts.at(-1)!.id } });
+        expect(runtime.waits.list({ session: session.ref.id })).toHaveLength(1);
+        return;
+      }
+      const pending = () => runtime.effects.pendings.openOf(child.session.id)[0];
+      await until(() => pending() !== undefined, "the helper asked");
+      const question = pending()!;
+      if (mode === "assigned") {
+        expect(question).toMatchObject({ purpose: "information", questionParent: { session: session.ref.id, generation: at("root").generation } });
+        await until(() => at("root").continuation?.state === "eligible", "the parent can supply the information");
+        expect(wait().observations[0]).toMatchObject({ fact: "node-asks", source: { ref: question.ref.id } });
+        return;
+      }
+      if (split) {
+        expect(at(step + ".more").attempts.at(-1)?.run).toEqual(child.run);
+        await observeReport();
+        // Even the dispatcher can look at the first step without waiting for the reply.
+        const manual = await runtime.waits.arm({ session: session.ref, reason: "observe receipts", arrangement: {
+          scope: { kind: "session", session: session.ref }, mode: "all", until: "settled", early: true, on: [{ kind: "node", board, node: step }] } });
+        expect(manual.wait.observations[0]?.status).toBe("satisfied");
+        expect(at("root").continuation?.state).toBe("armed");
+      }
+      expect(wait().on).toMatchObject([{ kind: "node", node: assigned }]);
+      expect(question.purpose).toBeUndefined();
+      expect(question.questionParent).toBeUndefined();
+      if (block) await until(() => missed, "the observation could not be written");
+      else await until(() => wait().observations[0]?.source?.ref === question.ref.id, "the question stays with the person");
+      let expectedVersion;
+      if (mode !== "descendant") {
+        await runtime.shutdown();
+        block = false;
+        runtime = await boot();
+        await runtime.sessions.open(session.ref);
+        const original = (await runtime.sessions.inspectRecovery(child.session)).runs.find(one => one.ref.id === child.run.id);
+        expect(original?.canAnswer).toBe(true);
+        expectedVersion = original!.version;
+      }
+      expect(at("root").continuation?.state).toBe("armed");
+      expect(wait()).toMatchObject({ state: "waiting", observations: [{ status: "pending", source: { ref: question.ref.id } }] });
+      // A session observation is not the automatic continuation, even for the same parent.
+      for (const asks of [{}, { since: question.preparedAtMs }]) {
+        const seen = await runtime.waits.arm({ session: session.ref, reason: "observe the question", arrangement: {
+          scope: { kind: "session", session: session.ref }, mode: "all", until: "settled", early: true,
+          on: [{ kind: "node", board, node: split ? step + ".more" : step, asks }] } });
+        expect(seen.wait.observations[0]).toMatchObject({ fact: "node-asks", source: { ref: question.ref.id } });
+      }
+      const request = { session: child.session, run: child.run, pending: question.ref,
+        answer: { kind: "text" as const, text: "May" }, ...(expectedVersion !== undefined && { expectedVersion }) };
+      if (mode === "descendant") {
+        await expect(runtime.answerAndContinue({ ...request, fromParent: { run: child.run, basis: "the receipts" }, assertCurrent() {} }))
+          .rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      }
+      const result = await runtime.answerAndContinue(request);
+      if (mode !== "descendant") {
+        expect(result.status).toBe("queued");
+        expect((await runtime.effects.pendings.read(question.ref))?.state).toBe("settled");
+        expect(at("root").continuation?.state).toBe("armed");
+        if (!split || result.status !== "queued") return;
+        await runtime.shutdown();
+        runtime = await boot();
+        expect(wait().state).toBe("waiting");
+        const again = await runtime.credentials.write({ label: "next", secret: { plaintext: freshSecret() } });
+        const next = await runtime.subagents.continue({ child: child.ref,
+          expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
+          queued: [result.inputId], agent: { idempotencyKey: "read-answer", mode: "build" },
+          start: { protocol: "openai-compatible", endpoint: server.endpoint, model: "local", credentialRef: again.ref,
+            messages: [{ role: "user", text: "ANSWER-RECEIVED" }] } });
+        expect(wait().state).toBe("waiting");
+        reply.resolve();
+        expect((await waitTerminal(next.run)).type).toBe("completed");
+        await until(() => at("root").continuation?.state === "eligible", "the final reply reached the dispatcher");
+        const receipt = at(assigned).attempts.at(-1)!;
+        expect(receipt.run).toEqual(next.run.ref);
+        expect(wait().observations[0]).toMatchObject({ status: "satisfied", source: { version: receipt.id } });
+        expect(runtime.waits.list({ session: session.ref.id }).filter(one => one.scope.kind === "board-step")).toHaveLength(1);
+        return;
+      }
+      expect(result.status).toBe("delivered");
+      await until(() => at("root").continuation?.state === "eligible", "the helper's result arrived");
+      expect(wait().observations[0]?.fact).not.toBe("node-asks");
+      expect(runtime.waits.list({ session: session.ref.id }).filter(one => one.scope.kind === "board-step")).toHaveLength(1);
+    } finally {
+      begin.resolve(); work.resolve(); reply.resolve();
+      await runtime.shutdown();
+      await server.close();
+    }
+  }, 30_000);
+
   it.each(["accepted", "completed", "in flight"])("clean handoff preserves exactly one unread report (%s)", async phase => {
     const storageRoot = join(tempDir("prologue-unread-report-"), "store");
     let turn = 0;
@@ -936,7 +1168,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 25_000);
 
-  it.each(["normal", "report", "dispatch"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
+  it.each(["normal", "report", "dispatch", "descendant"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
     const home = tempDir("prologue-w1-t3b-open-");
     const storeRoot = join(home, "store");
     let runtime!: Runtime;
@@ -987,6 +1219,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         if (childTurn === 4) return openaiToolCall("c4", "board-open", { node: "k1.b" });
         // Finish k1.a
         if (childTurn === 5) return openaiToolCall("c5", "board-report", { board: boardId, version: version(), node: "k1.a", note: "a done", state: "succeeded" });
+        if (mode === "descendant") return openaiSay("finished part a");
         // Now take up k1.b (unblocked by k1.a!)
         if (childTurn === 6) return openaiToolCall("c6", "board-open", { node: "k1.b" });
         // Finish k1.b
@@ -1038,6 +1271,22 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       expect(end.type, JSON.stringify(end)).toBe("completed");
 
       const child = runtime.subagents.list()[0]!;
+      if (mode === "descendant") {
+        // The dispatcher observes the step where this run stopped, even though its authority began on k1.
+        const part = runtime.boards.get(board.ref).nodes.find(node => node.id === "k1.a")!;
+        expect(part.state).toBe("succeeded");
+        const observe = async (viewer: typeof session) => (await runtime.waits.arm({
+          session: viewer.ref, reason: "observe part a", arrangement: {
+            scope: { kind: "session", session: viewer.ref }, mode: "all", until: "settled",
+            on: [{ kind: "node", board: boardId, node: part.id }],
+          },
+        })).wait.observations[0]!;
+        const other = await observe(await runtime.sessions.create());
+        expect(other.status).toBe("satisfied");
+        expect(other.source).toBeUndefined();
+        expect(await observe(session)).toMatchObject({ status: "satisfied", source: { version: part.attempts.at(-1)!.id } });
+        return;
+      }
       const childSession = (await runtime.sessions.open(child.session))!;
       const childResults = (await childSession.replay(child.run))
         .filter((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result");

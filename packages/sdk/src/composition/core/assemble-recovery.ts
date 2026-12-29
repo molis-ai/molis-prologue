@@ -50,7 +50,6 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     scope.runPermissions?.hydrate(),
   ]);
   for (const result of restored) if (result.status === "rejected") throw result.reason;
-  await waits.hydrate(() => skipped("An unreadable wait or its board was skipped. Its original step remains attached."), unreadableBoards);
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );
@@ -71,50 +70,6 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   }
   await restoreWriteHandoffs(store, owners, scope.sessionTreeEdges.recordWriteHandoff,
     id => skipped(`The handoff record of session ${id} could not be verified. Any unknown write it left remains open.`));
-  /*
-   * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
-   * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：
-   * 落定了的按终态结束这一步，没有了的只清引用。然后对还在等的只补一次当前检查，不追赶错过的。
-   */
-  const deferredReopenSettles: Parameters<RuntimeScope["queueWaitBoardSettle"]>[0][] = [];
-  for (const ref of boards.refs()) {
-    for (const node of boards.get(ref).nodes) {
-      if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
-      const linked = waits.get(node.wait.ref.id);
-      if (!linked && waits.unreadable?.(node.wait.ref.id)) continue;
-      const wait = linked?.scope.kind === "board-step" && linked.scope.board === ref.id && linked.scope.node === node.id ? linked : undefined;
-      if (wait?.state === "waiting") continue;
-      const outcome = wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state;
-      const onFailure = wait?.onFailure ?? "block";
-      const reason = wait === undefined ? { code: "WAIT_MISSING_ON_REOPEN" } : undefined;
-      try {
-        await boards.settleWait({
-          ref,
-          nodeId: node.id,
-          wait: node.wait.ref,
-          outcome,
-          onFailure,
-          ...(reason === undefined ? {} : { reason }),
-          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
-        });
-      } catch (error) {
-        const why = redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200);
-        skipped(`wait ${node.wait.ref.id} on task board ${ref.id} step ${node.id} could not settle during reopen: ${why}`);
-        deferredReopenSettles.push({
-          board: ref.id,
-          node: node.id,
-          waitRef: node.wait.ref,
-          onFailure,
-          ...(wait === undefined ? {} : { session: wait.session }),
-          outcome,
-          ...(reason === undefined ? {} : { reason }),
-          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
-          nowMs: await clockMs(),
-          error,
-        });
-      }
-    }
-  }
   /*
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
    * 查到；终态以原子 Run 的已提交事实为准，没有可靠终态的收成失败——子树里有结果未知的写时投影仍是对账——不自动重派。
@@ -200,6 +155,52 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
     noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });
+  // Installing open questions can notify subscribers. Start observing only once their step holders are restored.
+  await waits.hydrate(() => skipped("An unreadable wait or its board was skipped. Its original step remains attached."), unreadableBoards);
+  /*
+   * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
+   * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：
+   * 落定了的按终态结束这一步，没有了的只清引用。然后对还在等的只补一次当前检查，不追赶错过的。
+   */
+  const deferredReopenSettles: Parameters<RuntimeScope["queueWaitBoardSettle"]>[0][] = [];
+  for (const ref of boards.refs()) {
+    for (const node of boards.get(ref).nodes) {
+      if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
+      const linked = waits.get(node.wait.ref.id);
+      if (!linked && waits.unreadable?.(node.wait.ref.id)) continue;
+      const wait = linked?.scope.kind === "board-step" && linked.scope.board === ref.id && linked.scope.node === node.id ? linked : undefined;
+      if (wait?.state === "waiting") continue;
+      const outcome = wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state;
+      const onFailure = wait?.onFailure ?? "block";
+      const reason = wait === undefined ? { code: "WAIT_MISSING_ON_REOPEN" } : undefined;
+      try {
+        await boards.settleWait({
+          ref,
+          nodeId: node.id,
+          wait: node.wait.ref,
+          outcome,
+          onFailure,
+          ...(reason === undefined ? {} : { reason }),
+          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
+        });
+      } catch (error) {
+        const why = redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200);
+        skipped(`wait ${node.wait.ref.id} on task board ${ref.id} step ${node.id} could not settle during reopen: ${why}`);
+        deferredReopenSettles.push({
+          board: ref.id,
+          node: node.id,
+          waitRef: node.wait.ref,
+          onFailure,
+          ...(wait === undefined ? {} : { session: wait.session }),
+          outcome,
+          ...(reason === undefined ? {} : { reason }),
+          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
+          nowMs: await clockMs(),
+          error,
+        });
+      }
+    }
+  }
   // A second reopen can already have returned a reserved step to its parent. Check waits with the child registry restored.
   try {
     await waits.check(await clockMs());

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type PrologueError } from "../src/index.js";
+import { createRuntime, readReportedUsage, type PrologueError } from "../src/index.js";
 import { fingerprintText, mintRef } from "../src/kernel/core/index.js";
 import { buildExport } from "../src/session/core/export.js";
 import type { ModelEvent } from "../src/model/core/index.js";
@@ -69,6 +69,7 @@ describe("非终态事件账不可按完成导入", () => {
       [{ runId: "r1", events: [{ type: "tool-call", call: { id: "c", name: "tool", input: [] } }, DONE] }],
       [{ runId: "r1", events: [{ type: "todo-changed", items: [null] }, DONE] }],
       [{ runId: "r1", events: [{ type: "usage", receipt: {} }, DONE] }],
+      [{ runId: "r1", events: [{ type: "usage", callId: 3, receipt: readReportedUsage({ input_tokens: 100 }) }, DONE] }],
       [{ runId: "r1", events: [DONE, PROMPT, DONE] }],
       [{ runId: "r1", events: [null, DONE] }],
       [{ runId: "r1", events: [PROMPT, null] }],

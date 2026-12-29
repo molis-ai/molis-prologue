@@ -144,7 +144,7 @@ export async function continueSubagent(input: {
         }
         assertDispatch();
       },
-      note: "the app continued this subtask", atMs: await input.boards.now(), limits: input.boards.limits });
+      note: "the app continued this subtask", atMs: (await input.runtime.readClock()).wallTimeMs, limits: input.boards.limits });
     const held = reopened.nodes.find((one) => one.id === step.node)!;
     authority = Object.freeze({ ...step, generation: held.generation });
     // Wherever the step ends up (handed back or not), the registry records it: the next continuation checks that generation.

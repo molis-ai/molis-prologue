@@ -90,6 +90,10 @@ export interface ConditionObservation {
   readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation" | "node-called-off" | "node-asks";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
+  /**
+   * A pending node's ref alone identifies the question left for the person. A satisfied node-asks carries the question's ref and revision.
+   * For the dispatcher's observed end, just the node attempt's id as version.
+   */
   readonly source?: { readonly ref?: string; readonly version?: string };
   /** Bounded; never the owner's own content. */
   readonly note?: string;
@@ -137,13 +141,15 @@ export interface WaitSources {
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
-  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number;
+  node(board: string, node: string, waiter?: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number;
+    /** The exact attempt, only for the session that dispatched it. */
+    readonly attempt?: string;
     /** The session a subagent of this step has still to report to: its run or its last word is not in yet. */
     readonly reportingTo?: string;
     /** The subagent's run went well, though its step came back to the one that dispatched it without being reported on. */
     readonly answered?: true } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
-  question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
+  question?(board: string, node: string, dispatcher?: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number; readonly forPerson?: boolean } | undefined;
   /**
    * A question's state. `session`: the session that asked it, when one did. For an effect's approval, the state of its effect's
    * current approval (one answered "later" stays open), and `denied` when it was settled without being given.
@@ -353,6 +359,11 @@ export function judgeWait(mode: WaitArrangement["mode"], until: WaitArrangement[
   if (statuses.every((status) => status === "satisfied")) return "satisfied";
   return statuses.some((status) => status === "failed") ? "failed" : "waiting";
 }
+
+/** A Run that just ended can leave questions for the person, in the order of its chosen conditions. */
+export type RunWaitRequest = Parameters<WaitRegistry["arm"]>[0] & {
+  readonly questionsForPerson?: readonly (string | undefined)[];
+};
 
 interface WaitRegistryInput {
   readonly onCommandExitObserved?: (session: string, id: string) => void;
@@ -617,7 +628,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     return undefined;
   };
   const registry: WaitRegistry = {
-    async arm(submitted, at, admission = limits) {
+    async arm(submitted: RunWaitRequest, at, admission = limits) {
       const request = structuredClone(submitted);
       return inTurn(() => effect(request, async (current, lastArchive) => {
         const nowMs = at ?? await input.now();
@@ -683,7 +694,10 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           ...(external ? { checks: { generation: 1, planned: 0, ...(Number.isFinite(maxNoteChars) && { maxNoteChars }), progress: on.map((condition) => condition.kind === "external"
             ? { attempt: 0, errors: 0, nextAtMs: nowMs + condition.check.schedule!.firstMs! } : null) } } : {}),
           ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
-          observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
+          observations: on.map((_, index) => {
+            const ref = request.runEnded ? request.questionsForPerson?.[index] : undefined;
+            return { status: "pending" as const, atMs: nowMs, ...(ref !== undefined && { source: { ref } }) };
+          }), createdAtMs: nowMs,
         };
         const { ref, ...value } = wait;
         readStoredWait({ id: ref.id, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });
@@ -1038,7 +1052,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
               await effect(wait, current => settle({ ...wait, on: seen.on }, end, seen.observations, seen.atMs, current));
             } else if (seen.on !== wait.on || seen.observations.some((one, index) => {
               const previous = wait.observations[index];
-              return one.status !== previous?.status || one.note !== previous.note || one.fact !== previous.fact;
+              return one.status !== previous?.status || one.note !== previous.note || one.fact !== previous.fact
+                || one.source?.ref !== previous.source?.ref || one.source?.version !== previous.source?.version;
             })) {
               await effect(wait, current => keep({ ...wait, on: seen.on, observations: seen.observations }, "observed", current));
             }

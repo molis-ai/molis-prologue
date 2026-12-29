@@ -97,6 +97,7 @@ export async function runtimeShutdown(
       let cancelled = 0;
       let reconcileRequired = 0;
       try {
+        const publishing: Promise<void>[] = [];
         for (const run of [...live]) {
           try {
             const state = run.state;
@@ -106,6 +107,10 @@ export async function runtimeShutdown(
               await run.cancel();
               if (dispatch ? dispatch() : state === "running") reconcileRequired += 1;
               else cancelled += 1;
+            } else {
+              // Terminal cancel only joins publication. Never block a later Run's
+              // pre-dispatch cancellation on an earlier Run's storage guard.
+              publishing.push(run.cancel());
             }
             // 这一跑随关机结束：它留下的等待与已批未派的那几笔要在存储封闭前关上（终态订阅那一下不等它落盘）。
             await effects.endRun(run.ref);
@@ -113,6 +118,7 @@ export async function runtimeShutdown(
             cancelFailure = cancelFailure ?? { error };
           }
         }
+        await Promise.all(publishing);
         live.clear();
         // A retryable save failure keeps the storage open, but cannot leave a live Run behind.
         await resources.settle({ shutdown: true });

@@ -1423,7 +1423,7 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
       ref: mintRef("subagent", `sub-${id}`), run: mintRef("run", `r-${id}`), session: mintRef("session", `s-${id}`), parentRun, parentSession, character: undefined,
       state: at < 8 ? "running" : "completed",
     }));
-    let armed: { arrangement: { on: readonly { node: string }[] } } | undefined;
+    let armed: { arrangement: { on: readonly { node: string }[] }; questionsForPerson: readonly (string | undefined)[] } | undefined;
     const waits = { list: () => [], arm: async (input: typeof armed) => { armed = input; } };
     await armBackgroundWake({
       boards, waits: waits as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
@@ -1442,25 +1442,35 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     });
     expect(armed?.arrangement.on.map(one => one.node)).toEqual(["c0"]);
     expect(armed?.arrangement).not.toHaveProperty("deadlineMs");
-    // The run failed. c8 was called off, c7 is back and was gone on from before, c6 came back only after that wait; c0 asks the person, whose question it stays.
+    // The run failed. c8 was called off, c7 is back and was gone on from before, c6 had a different attempt at the same instant; c0 asks the person, whose question it stays.
     children.forEach((child, at) => { if (at > 1) child.state = "completed"; });
     children[8]!.state = "cancelled";
-    const over = (node: string, settledAtMs: number) => ({ scope: { kind: "board-step", board: board.ref.id, node: "step", generation: 1 }, session: parentSession, state: "satisfied", settledAtMs,
-      on: [{ kind: "node", board: board.ref.id, node }], observations: [{ status: "satisfied", atMs: settledAtMs }] });
+    const over = (node: string, version: string) => ({ scope: { kind: "board-step", board: board.ref.id, node: "step", generation: 1 }, session: parentSession, state: "satisfied", settledAtMs: 1,
+      on: [{ kind: "node", board: board.ref.id, node }], observations: [{ status: "satisfied", atMs: 1, source: { version } }] });
+    const attempt = (i: number) => boards.attemptOf(children[i]!.run)!.attempt;
+    const asked = over("c3", attempt(3)), prior = over("c4", attempt(4));
+    const history = [
+      over("c7", attempt(7)), over("c6", "earlier"),
+      { ...asked, observations: [{ ...asked.observations[0], fact: "node-asks" }] },
+      { ...prior, scope: { ...prior.scope, generation: 0 } },
+    ];
     const fails = (interrupted: boolean) => armBackgroundWake({
-      boards, waits: { ...waits, list: () => [over("c7", 5), over("c6", 0)] } as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
+      boards, waits: { ...waits, list: () => history } as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
       binding: { board: board.ref.id, node: "step", generation: 1 }, nowMs: 10, reminded: new Set(),
-      ...(interrupted && { interrupted }), askedPersonAtMs: child => child.session.id === "s-c0" ? 7 : undefined, limits: { maxConditions: Infinity, maxReasonChars: 2_000, autoContinue: true },
+      ...(interrupted && { interrupted }), questionForPerson: child => child.session.id === "s-c0" ? "decision" : undefined, limits: { maxConditions: Infinity, maxReasonChars: 2_000, autoContinue: true },
     });
     await fails(true);
     const waited = armed!.arrangement.on as readonly { node: string; asks: unknown }[];
+    expect(waited.map(one => one.node)).toEqual(expect.arrayContaining(["c3", "c4"]));
     expect(waited.map(one => one.node)).not.toContain("c7");
     expect(waited.map(one => one.node)).not.toContain("c8");
     expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c6", asks: {} });
-    expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c0", asks: { since: 8 } });
+    expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c0", asks: {} });
+    expect(armed!.questionsForPerson).toEqual(waited.map(one => one.node === "c0" ? "decision" : undefined));
     expect(waited).toContainEqual({ kind: "node", board: board.ref.id, node: "c1", asks: {} });
     // After a run that ended well all of it is as before.
     await fails(false);
+    expect(armed!.questionsForPerson.every(ref => ref === undefined)).toBe(true);
     expect(armed!.arrangement.on.map(one => one.node)).toEqual(expect.arrayContaining(["c7", "c8"]));
     expect(armed!.arrangement.on).toContainEqual({ kind: "node", board: board.ref.id, node: "c0", asks: {} });
   });

@@ -75,6 +75,10 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 - **可配：** `config.session.maxQueuedInputs`（未配置不设业务上限，只限 App 直接交来的）、`config.session.maxInputRecords`（未配置不自动裁剪，已离开队列的记录与键表）。
 - **不可配：** 没读到的一律入队、不受上限挡；带走与准备记录在同一原子提交中生效，回执丢失只认原编号和原开场，不能确认则留给恢复；分叉、导入、导出不带队列。
 
+## 关机取消的归属
+
+`Runtime.shutdown()` 首先请求取消的 Run，原 `cancelled` 终态带 `reason: "shutdown"`，订阅和重开后的回放一致。先由调用方停止的 Run 保留无原因的取消回执，即使取消还在等待网络收尾。公开 `Run.cancel()` 不接收原因。归还任务板上的未完成步骤不改变这次尝试的终态。
+
 ## 单次 Run 的模型派发
 
 `session.startRun(start)` 使用 [Model 的派发逻辑](../model/README.md)。App 显式配置 `defaults.retry`，就是为整个 Runtime 的单次 Run 选择该重试策略，包括通过单次 Run 生成的压缩摘要。未显式配置时，本次 `start.fallback` 非空就按 Runtime 默认策略重试，缺省或为空则只发一次。切换时按目标协议应用默认参数，结构化答案和声明工具仍由本次 Run 校验。
