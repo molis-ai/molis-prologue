@@ -10,6 +10,7 @@ import {
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   DEFAULT_WORKING_WINDOW,
   projectSnapshotPart,
+  snapshotText,
   type SnapshotPart,
   type ProjectedSnapshotPart,
   observationReference,
@@ -120,6 +121,8 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly nudge?: true;
   /** 「旧内容拿掉了」那句说明。拿掉过一次，之后每一份历史和存下的检查点都带着它。 */
   readonly released?: true;
+  /** 这句说明站的地方原来是一段摘要，来源收回了：下一次请求前照账重写。 */
+  readonly rewrite?: true;
   /** 这一条替多少行更早的收据。 */
   readonly folded?: number;
   readonly reminderStart?: number;
@@ -172,7 +175,7 @@ type CompactCandidate =
       readonly replaced: number;
     };
 
-function isProtected(record: AgentHistoryRecord): boolean {
+export function isProtected(record: AgentHistoryRecord): boolean {
   return record.whole === true || (record.preserve === true && record.settled !== true) || record.attachHere === true || isAddressableMemory(record);
 }
 
@@ -232,7 +235,7 @@ export function openingToHistory(
       source,
       ...(origin === undefined ? {} : { origin }),
       preserve,
-      ...(message.snapshot !== undefined && { text: message.snapshot.text, snapshot: { part: message.snapshot, visible: message.text } }),
+      ...(message.snapshot !== undefined && { text: snapshotText(message.snapshot), snapshot: { part: message.snapshot, visible: message.text } }),
       ...(message[dispatchReceipt] && { [dispatchReceipt]: message[dispatchReceipt] }),
       ...(message.skillAccess && { skillAccess: message.skillAccess }),
       ...(message.observationIds && { observationIds: message.observationIds }),
@@ -505,7 +508,7 @@ export function windowTokensUsed(
   return counter.count(modelVisibleText(prefix, history, tools)).tokens + conservativeTokensForBytes(privateBytes(history));
 }
 
-function modelVisibleUtf8Bytes(
+export function modelVisibleUtf8Bytes(
   prefix: readonly WireMessage[],
   history: readonly AgentHistoryRecord[],
   tools: readonly ToolSpec[] = [],
@@ -629,7 +632,7 @@ export function partsIn(history: readonly AgentHistoryRecord[]): readonly Placed
 /** A summary was made from everything its writer was shown (`sources`). An excerpt repeats one row, and goes only with what that row came from. */
 export function madeFrom(history: readonly AgentHistoryRecord[], sources: readonly string[], skillAccess?: () => boolean): readonly AgentHistoryRecord[] {
   return history.map(record => record.snapshot === undefined ? record
-    : { ...record, ...(record.snapshot.part.kind === "summary" && sources.length > 0 && { observationIds: sources }), ...(skillAccess && { skillAccess }) });
+    : { ...record, ...((record.snapshot.part.kind === "summary" || record.snapshot.part.kind === "page") && sources.length > 0 && { observationIds: sources }), ...(skillAccess && { skillAccess }) });
 }
 
 /** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one takes what the line quotes with it. What
@@ -648,8 +651,8 @@ function foldedReceipts(count: number): AgentHistoryRecord {
     text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: foldedReceiptsFact(count) }) };
 }
 
-export function releasedNote(place?: HistoryPlace): AgentHistoryRecord {
-  return { kind: "text", role: "user", source: "runtime", origin: "compaction", sent: true, released: true, ...(place && { place }),
+export function releasedNote(place?: HistoryPlace, rewrite = false): AgentHistoryRecord {
+  return { kind: "text", role: "user", source: "runtime", origin: "compaction", sent: true, released: true, ...(place && { place }), ...(rewrite && { rewrite: true as const }),
     text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: RELEASED_NOTE }) };
 }
 
@@ -701,6 +704,15 @@ export function reduceBefore(input: {
   return foldReceipts(next, foldedReceipts, input.keepReceipts);
 }
 
+/** Where the step the row at `at` belongs to begins: its calls stand in front of their results. */
+export function stepStart(history: readonly AgentHistoryRecord[], at: number): number {
+  let start = at;
+  while (start > 0 && history[start]?.kind === "tool-result") start -= 1;
+  const replay = history[start]?.toolRound;
+  if (replay) while (start > 0 && history[start - 1]?.toolRound === replay) start -= 1;
+  return start;
+}
+
 /** Count backwards in complete units. A tiny tail budget still keeps the entire newest round.
  * On provider overflow our local window may be too optimistic. Bound the target by the
  * observed history in that case, otherwise the entire failing request could be kept. */
@@ -713,11 +725,7 @@ export function compactTailCut(history: readonly AgentHistoryRecord[], windowTok
     : threshold !== undefined && threshold <= windowTokens * ratio ? threshold : windowTokens;
   const target = Math.floor(basis * ratio);
   while (cut > 0) {
-    let start = cut - 1;
-    while (start > 0 && history[start]?.kind === "tool-result") start -= 1;
-    const replay = history[start]?.toolRound;
-    if (replay) while (start > 0 && history[start - 1]?.toolRound === replay) start -= 1;
-    const first = history[start]!;
+    const start = stepStart(history, cut - 1), first = history[start]!;
     if (first.snapshot || first.source === "generated-summary") break;
     const tokens = windowTokensUsed([], history.slice(start, cut), [], counter);
     const separator = cut < history.length ? 1 : 0;
@@ -898,7 +906,19 @@ export function candidateFromCompactionResult(input: {
       "The snapshot exceeds the configured summary byte allowance. The old prefix remains in force.",
     );
   }
-  if (modelVisibleUtf8Bytes(input.prefix, next, input.tools) >= before) {
+  return settleCandidate({ ...input, before, next, replaced: input.older.length });
+}
+
+/** What was written stands only where it makes the history shorter and fits, letting more go where it has to. */
+export function settleCandidate(input: Pick<Parameters<typeof candidateFromCompactionResult>[0], "history" | "prefix" | "tools" | "windowTokens" | "counter" | "release"> & {
+  readonly next: readonly AgentHistoryRecord[]; readonly replaced: number;
+  /** How long it was, where that is not `history` as it is given here. */
+  readonly before?: number;
+  /** It mends what was torn: that may well be longer. */
+  readonly mends?: boolean;
+}): CompactCandidate {
+  let { next } = input;
+  if (!input.mends && modelVisibleUtf8Bytes(input.prefix, next, input.tools) >= (input.before ?? modelVisibleUtf8Bytes(input.prefix, input.history, input.tools))) {
     return { kind: "skip" };
   }
   if (
@@ -919,7 +939,7 @@ export function candidateFromCompactionResult(input: {
     }
     next = released;
   }
-  return { kind: "next", history: next, replaced: input.older.length };
+  return { kind: "next", history: next, replaced: input.replaced };
 }
 
 /**

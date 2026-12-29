@@ -3,6 +3,8 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { boundaryNonce, contextItem, workingSnapshotText, wrapGeneratedSummary, type ContextItem } from "./provenance.js";
 import { packContext, type ContextPack } from "./pack.js";
 import type { TokenCounter } from "./budget.js";
+import type { SegmentLimits } from "./segment-limits.js";
+import { wrapPage, wrapSegment, wrapTitles, type StretchLabel, type StretchTitle } from "./stretch-text.js";
 
 /**
  * 压缩用一份摘要替换**模型看见的旧段**。
@@ -202,7 +204,39 @@ export interface ValidatedCompactionExcerpt {
  * 只消费 `older` 的现役实现仍可被调用。`instructions` / `retained` 只
  * 提供当前指示与上次选择，成功提交后只留新快照。
  */
-export type ContextCompactor = (input: {
+export interface ContextCompactor {
+  (input: ContextCompactionRequest): Promise<ContextCompactionResult>;
+  /**
+   * Has the earlier conversation written stretch by stretch instead (`segments.ts`): what is written of a stretch is not written again
+   * when more is compacted, and one page beside them says where things stand. Without it every compaction writes one snapshot anew.
+   */
+  readonly segments?: SegmentWriting;
+}
+
+/** Writes one text at a time. What is asked for, where it is cut and what becomes of it is decided outside. */
+export interface SegmentWriting {
+  readonly limits: SegmentLimits;
+  /** One stretch. The first line is its title. */
+  stretch(input: StretchRequest): Promise<string>;
+  /** The page on where things stand, in the place of the one before it. It is asked as a whole snapshot is. */
+  page(input: ContextCompactionRequest & { readonly maxTokens: number }): Promise<string>;
+}
+
+export interface StretchRequest extends Pick<ContextCompactionRequest, "signal" | "fitsWindow" | "assertSources" | "reportUsage"> {
+  /** The stretch as it was recorded, in order, the person's own words in it included. */
+  readonly records: readonly ContextCompactionRecord[];
+  /** What the person had said before it. */
+  readonly before: readonly string[];
+  readonly maxTokens: number;
+  /**
+   * Asks behind the last request, cut off where the stretch ends: read at the cached price, with nothing of what came later in sight.
+   * `begins` says where in it the stretch begins. Absent where that request did not hold all of it: then `records` is what there is.
+   */
+  readonly summarizeWithPrefix?: NonNullable<ContextCompactionRequest["summarizeWithPrefix"]>;
+  readonly begins?: string;
+}
+
+export interface ContextCompactionRequest {
   /** 要收起来的那一段，按顺序。只含切点前真正可被替换的记录。 */
   readonly older: readonly ContextCompactionRecord[];
   /**
@@ -230,7 +264,7 @@ export type ContextCompactor = (input: {
   /** Forward finalized calls already charged by the same Runtime; await persistence.
    * This attributes to the parent Run only, never charges the Runtime again. */
   readonly reportUsage?: (entry: { readonly callId: string; readonly receipt: UsageReceipt }) => Promise<void>;
-}) => Promise<ContextCompactionResult>;
+}
 
 export function isContextCompactionExcerptResult(
   value: unknown,
@@ -384,16 +418,35 @@ export function wrapRetainedExcerpt(record: {
 /** The raw part and the boundary drawn for it are durable; the wrapped text is made again from them. */
 export type SnapshotPart =
   | { readonly kind: "summary"; readonly text: string; readonly boundary?: string }
-  | { readonly kind: "excerpt"; readonly boundary?: string; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string };
+  | { readonly kind: "excerpt"; readonly boundary?: string; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string }
+  /** One stretch, written from its records. */
+  | StretchLabel & { readonly kind: "segment"; readonly boundary?: string; readonly title: string; readonly text: string }
+  /** The earliest stretches, told short. */
+  | { readonly kind: "titles"; readonly boundary?: string; readonly titles: readonly StretchTitle[] }
+  /** Where things stand. It stands for no rows of its own: it goes and comes without anything being read again. */
+  | { readonly kind: "page"; readonly boundary?: string; readonly text: string };
 export interface ProjectedSnapshotPart {
   readonly part: SnapshotPart;
   readonly visible: string;
 }
 
+/** What a part says of itself, before it is marked as data. A snapshot and an excerpt only say so to the model: whoever writes the next one is given their text. */
+export function snapshotText(part: SnapshotPart): string {
+  return part.kind === "segment" ? wrapSegment(part) : part.kind === "titles" ? wrapTitles(part.titles) : part.kind === "page" ? wrapPage(part.text) : part.text;
+}
+
 export function projectSnapshotPart(part: SnapshotPart): ProjectedSnapshotPart {
-  const data = part.kind === "summary" ? wrapGeneratedSummary(part.text) : wrapRetainedExcerpt(part);
+  const data = part.kind === "summary" ? wrapGeneratedSummary(part.text) : part.kind === "excerpt" ? wrapRetainedExcerpt(part) : snapshotText(part);
   const boundary = part.boundary ?? boundaryNonce();
   return { part: { ...part, boundary }, visible: workingSnapshotText(data, boundary) };
+}
+
+function isLabel<Raw extends { readonly rounds?: unknown; readonly entry?: unknown }>(raw: Raw): raw is Raw & StretchLabel {
+  return typeof raw.entry === "string" && Array.isArray(raw.rounds) && raw.rounds.length === 2 && raw.rounds.every(one => Number.isSafeInteger(one) && one > 0);
+}
+function isStretchTitle(raw: StretchTitle | null): raw is StretchTitle {
+  return raw !== null && typeof raw === "object" && isLabel(raw) && [raw.title, raw.brief, raw.point].every(one => one === undefined || typeof one === "string") && (raw.of === undefined || Number.isSafeInteger(raw.of)) &&
+    (raw.sources === undefined || (Array.isArray(raw.sources) && raw.sources.every(id => typeof id === "string")));
 }
 
 /** Storage can be stale or damaged. Invalid parts invalidate their coverage as well. */
@@ -402,9 +455,13 @@ export function restoreSnapshotParts(parts: unknown, maxBytes?: number): readonl
   const restored: ProjectedSnapshotPart[] = [];
   let bytes = 0;
   for (const raw of parts) {
-    if (!raw || typeof raw !== "object" || typeof raw.text !== "string" || !raw.text.trim()) return undefined;
+    if (!raw || typeof raw !== "object" || (raw.kind !== "titles" && (typeof raw.text !== "string" || !raw.text.trim()))) return undefined;
     let part: SnapshotPart;
-    if (raw.kind === "summary") part = { kind: "summary", text: raw.text };
+    if (raw.kind === "titles" && Array.isArray(raw.titles) && raw.titles.length > 0 && raw.titles.every(isStretchTitle)) part = { kind: "titles", titles: raw.titles };
+    else if (raw.kind === "segment" && isLabel(raw) && typeof raw.title === "string") {
+      part = { kind: "segment", rounds: raw.rounds, entry: raw.entry, title: raw.title, text: raw.text };
+    } else if (raw.kind === "page") part = { kind: "page", text: raw.text };
+    else if (raw.kind === "summary") part = { kind: "summary", text: raw.text };
     else if (raw.kind === "excerpt" && COMPACTION_SOURCES.includes(raw.source) &&
         (raw.origin === undefined || (typeof raw.origin === "string" && boundedCompactionOrigin(raw.origin) !== undefined))) {
       part = { kind: "excerpt", text: raw.text, source: raw.source, ...(raw.origin !== undefined && { origin: raw.origin }) };

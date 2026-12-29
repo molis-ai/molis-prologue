@@ -25,12 +25,12 @@ import { bindMountedCitations, mountedSourceHits, type SourceCitation, type Sour
 import { historyForPack, historyWithCheckpoint, keepsHistory, untrustedCharLimit, type TrackedHistoryMessage } from "../../context/core/index.js";
 import { freezeDynamicTools } from "../../tool/core/index.js";
 import type { ChildRegistration } from "../../session/core/index.js";
-import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint, writtenBy } from "../../session/core/index.js";
+import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint, recordedConversation, writtenBy } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { agentStartKey, freezeStart, snapshotAgentRequest } from "../../agent/core/index.js";
-import { assembleAgentContext, compactStoredHistory, namedSourceUsable, type FrozenStart, openThinking, heldByMounts, openingsTold, readStandingMemory, tellOpening, type OpeningsTold, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
+import { assembleAgentContext, compactStoredHistory, namedSourceUsable, type FrozenStart, openThinking, heldByMounts, openingsTold, textsTold, readStandingMemory, tellOpening, type OpeningsTold, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
 import { verifyRequiredTextMaterials, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -458,17 +458,23 @@ async function startAgentRunHere(
     root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false,
     resolved.mount.sources, resolved.mount.artifacts, recipe.readOpening !== undefined,
   ];
+  const packContext = slotImpl<typeof assembleAgentContext>(scope.assembly, scope.input.slots, "context-pack") ?? assembleAgentContext;
+  // An App's own pack may keep parts of the conversation from the model. Stretches are written from the ledger, which does not know of it.
+  const inSegments = recipe.heldCompactor?.segments !== undefined && packContext === assembleAgentContext;
+  // Counted now, with the rest of the opening: a compaction does not fail over it.
+  const roundsBefore = conversation || !inSegments ? 0 : (await session.terminalRuns()).length;
   const checkpoint = !session.ephemeral && recipe.heldCompactor && readers
     ? await openSessionCheckpoint({
         store, sessionId: session.ref.id,
         ...(config.context.compaction.maxSummaryBytes === undefined ? {} : { maxBytes: config.context.compaction.maxSummaryBytes }),
         ...(conversation && { turns: conversation.turns }),
-        binding: stableStringify([config.context.compaction.maxOriginChars ?? null, ...readers]),
+        // A summary of everything stands for no stretch of its own: once the App has them written stretch by stretch, it starts over.
+        binding: stableStringify([config.context.compaction.maxOriginChars ?? null, ...readers, ...(inSegments ? ["segments"] : [])]),
         contested: startAdmission?.compactOnly ? "give-way" : "replace",
       })
     : undefined;
   if (startAdmission?.compactOnly) {
-    return { compacted: await compactOpened(scope, recipe, (recipe.agent.characterRef ?? defaultExecutor({ ceilingTools: [] }).ref).id, { conversation, checkpoint }, startAdmission.compactOnly.signal) };
+    return { compacted: await compactOpened(scope, recipe, (recipe.agent.characterRef ?? defaultExecutor({ ceilingTools: [] }).ref).id, { conversation, checkpoint, inSegments }, startAdmission.compactOnly.signal) };
   }
   // 接着的这段历史里 `find-tools` 交出过形状的，这一跑照样声明：模型在历史里见过、用过它们。
   for (const turn of conversation?.turns ?? []) for (const name of turn.toolsFound ?? []) runCells.foundTools.add(name);
@@ -481,7 +487,6 @@ async function startAgentRunHere(
   const maxUntrustedChars = untrustedCharLimit(declaredLimit, recipe.windowTokens);
   const effectiveLimit = maxUntrustedChars === undefined ? {} : { maxUntrustedChars };
   const contextConfig = Object.freeze({ ...contextSettings, ...effectiveLimit });
-  const packContext = slotImpl<typeof assembleAgentContext>(scope.assembly, scope.input.slots, "context-pack") ?? assembleAgentContext;
   const textLimits = {
     ...(scope.input.contextTokenCounter === undefined && packContext === assembleAgentContext
       ? { defaultWindowTokens: recipe.windowTokens } : {}),
@@ -743,7 +748,11 @@ async function startAgentRunHere(
   };
 
   const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
-  const context = Object.assign(tools, { thinking, told, ownPack: packContext !== assembleAgentContext, openingTold, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
+  const recorded: AgentLaunch["recorded"] = async running => {
+    const turns = [...conversation?.turns ?? [], running];
+    return recordedConversation(turns, await textsTold(turns, resources, textLimits), roundsBefore);
+  };
+  const context = Object.assign(tools, { thinking, told, recorded, ownPack: packContext !== assembleAgentContext, openingTold, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells, (child, assertChild, childProfile) =>
@@ -908,7 +917,7 @@ async function compactOpened(
   scope: Pick<AgentStartScope, "runtime" | "resources" | "observations" | "workspace" | "tools" | "fireObserved" | "liveRuns" | "startingSessions" | "recoveringSessions">,
   recipe: Parameters<typeof observationsUsable>[1] & Pick<AgentLaunch, "config" | "heldCompactor" | "windowTokens" | "compactAboveTokens"> & { readonly resolved: FrozenStart },
   character: string,
-  opened: { readonly conversation: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>> | undefined; readonly checkpoint: AgentLaunch["checkpoint"] },
+  opened: { readonly conversation: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>> | undefined; readonly checkpoint: AgentLaunch["checkpoint"]; readonly inSegments: boolean },
   signal: AbortSignal,
 ): Promise<SessionCompaction> {
   const { session, config, heldCompactor } = recipe;
@@ -941,6 +950,7 @@ async function compactOpened(
   const outcome = await compactStoredHistory({
     opening: recordedOpening(tracked, tracked),
     compactor: heldCompactor,
+    ...(opened.inSegments && { recorded: async () => recordedConversation(conversation.turns, await textsTold(conversation.turns, scope.resources, textLimits)) }),
     publish: (next, assertActive) => checkpoint.replace(last.id, anchor, next, assertActive),
     observations: { work: { canUseObservation: usable, canReadObservation: usable }, run: { now: () => scope.runtime.readClock() } },
     assertCurrent, signal,

@@ -92,6 +92,13 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   };
 }
 
+/** 写一段摘要时，那一段里 App 起了名字给的资料当时写着什么。撤了的没有。 */
+export async function textsTold(turns: Turns, store: ResourceStore, limits: Parameters<OpeningsTold["read"]>[1]): Promise<(item: OpeningTold) => string | undefined> {
+  const told = openingsTold(turns, store), rows = told.rows([], limits.maxUntrustedChars);
+  await told.read(undefined, limits);
+  return item => item.kind === "text" ? rows(item).map(one => one.text).join("\n") || undefined : undefined;
+}
+
 /** 每个名字下面，会话里最后说的那一份：一份资料切成几段就是几行。 */
 function newestTold(history: readonly TrackedHistoryMessage[]): ReadonlyMap<string, readonly TrackedHistoryMessage[]> {
   const newest = new Map<string, TrackedHistoryMessage[]>();

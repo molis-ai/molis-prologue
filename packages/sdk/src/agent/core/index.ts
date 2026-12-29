@@ -13,7 +13,7 @@ export { dispatchReceipt, letterText, type AgentOpeningMessage } from "./compact
 export { runAgentLoop } from "./loop.js";
 export type { RunThinking } from "./thinking.js";
 export { namedSourceUsable, openThinking, sourceName, type MayShow, type ShownToModel, type ThinkingCarry } from "./thinking-carry.js";
-export { heldByMounts, isToldText, openingsTold, tellOpening, type OpeningsTold } from "./opening-told.js";
+export { heldByMounts, isToldText, openingsTold, tellOpening, textsTold, type OpeningsTold } from "./opening-told.js";
 export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
 export { DEFAULT_REPLY_LIMITS, type ReplyLimits } from "./loop-reply.js";

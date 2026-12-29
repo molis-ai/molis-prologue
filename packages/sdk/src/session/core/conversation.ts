@@ -156,6 +156,22 @@ export function projectConversationTurn(
   runRef: ExactRef<"run">,
   events: readonly ModelEvent[],
 ): ConversationTurn {
+  const { user, assistant, entries, found } = projectEntries(runRef, events);
+  const state = terminalOf(events);
+  const errorCode = state === "failed" ? failedCodeOf(events) : undefined;
+  return Object.freeze({
+    runRef,
+    state,
+    user: Object.freeze(user),
+    assistant: assistant.length > 0 ? assistant : undefined,
+    entries,
+    ...(errorCode === undefined ? {} : { errorCode }),
+    ...(found.size === 0 ? {} : { toolsFound: Object.freeze([...found]) }),
+  });
+}
+
+/** The same facts, of a Run that may still be going on. */
+export function projectEntries(runRef: ExactRef<"run">, events: readonly ModelEvent[]) {
   const user: ConversationUserMessage[] = [];
   const entries: (ConversationFact | AssistantDraft)[] = [];
   let assistant = "";
@@ -303,19 +319,8 @@ export function projectConversationTurn(
     }
   }
   flushAssistant();
-
-  const state = terminalOf(events);
-  const errorCode = state === "failed" ? failedCodeOf(events) : undefined;
-  return Object.freeze({
-    runRef,
-    state,
-    user: Object.freeze(user),
-    assistant: assistant.length > 0 ? assistant : undefined,
-    entries: Object.freeze(entries.map((entry): ConversationFact => entry.kind !== "assistant-draft" ? entry
-      : noteWritten({ kind: "assistant", text: entry.pieces.map(piece => piece.text).join("") }, entry.pieces))),
-    ...(errorCode === undefined ? {} : { errorCode }),
-    ...(found.size === 0 ? {} : { toolsFound: Object.freeze([...found]) }),
-  });
+  return { user, assistant, found, entries: Object.freeze(entries.map((entry): ConversationFact => entry.kind !== "assistant-draft" ? entry
+    : noteWritten({ kind: "assistant", text: entry.pieces.map(piece => piece.text).join("") }, entry.pieces))) };
 }
 
 export function conversationRunRef(runId: string): ExactRef<"run"> {

@@ -72,6 +72,7 @@ export {
   type TrackedHistoryMessage,
   type ToldRow,
   historyWithCheckpoint,
+  type HistoryTurn,
   reachDepth,
   toldAgain,
   toldName,
@@ -88,6 +89,26 @@ export {
   type ConversationHistoryMessage,
   type ConversationHistorySource,
 } from "./conversation.js";
+export { DEFAULT_SEGMENT_LIMITS, type SegmentLimits } from "./segment-limits.js";
+export { entryOf, roundEntry, withoutTitle, type StretchLabel, type StretchTitle } from "./stretch-text.js";
+export {
+  clipWords,
+  compareSpots,
+  shorterTitles,
+  follows,
+  beginningOf,
+  briefOf,
+  mainPointOf,
+  hasToTell,
+  ledgerRows,
+  splitStretch,
+  stretchName,
+  stretchOf,
+  titleAndText,
+  type LedgerRow,
+  type LedgerSpot,
+  type RecordedConversation,
+} from "./segments.js";
 export {
   answeredByPerson,
   foldedReceiptsFact,
@@ -123,6 +144,7 @@ export {
   type ProjectedSnapshotPart,
   type SnapshotPart,
   projectSnapshotPart,
+  snapshotText,
   restoreSnapshotParts,
   wrapRetainedExcerpt,
   utf8ByteLength,
@@ -130,6 +152,9 @@ export {
   boundedCompactionOrigin,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   type ContextCompactor,
+  type ContextCompactionRequest,
+  type SegmentWriting,
+  type StretchRequest,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
   type ContextCompactionResult,

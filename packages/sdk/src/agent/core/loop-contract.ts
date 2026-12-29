@@ -210,6 +210,11 @@ export interface AgentLoopInput {
      */
     readonly beforeCompaction?: (signal: AbortSignal) => Promise<import("../../memory/core/index.js").MemoryFormationResult["outcome"]>;
     readonly compactor?: ContextCompactor;
+    /**
+     * The whole conversation as it was recorded, this Run so far included. Without it nothing is written stretch by stretch: nor is it
+     * where the ledger holds more than this window may show, as after a handoff that left some of it behind.
+     */
+    readonly recorded?: () => Promise<import("../../context/core/index.js").RecordedConversation | undefined>;
     /** The same counter used for this Run's Context and final memory messages. */
     readonly tokenCounter?: TokenCounter;
     /** Recheck current memory access before exposing older/retained text to the compactor. */

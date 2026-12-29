@@ -179,6 +179,7 @@ export type {
 export { collectRun, isTerminalEventType, isTerminalRunState, type RunCompletion } from "./session/api/index.js";
 export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./session/api/index.js";
 export type { InputRef } from "./session/api/index.js";
+export { readRecordedRound, type RecordedRound, type RecordedStep } from "./session/api/index.js";
 export type {
   InputQueueView,
   SessionInputLocation,
@@ -966,6 +967,11 @@ export {
   utf8ByteLength,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   type ContextCompactor,
+  type ContextCompactionRequest,
+  type SegmentLimits,
+  type SegmentWriting,
+  type StretchRequest,
+  DEFAULT_SEGMENT_LIMITS,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
   type ContextCompactionResult,
