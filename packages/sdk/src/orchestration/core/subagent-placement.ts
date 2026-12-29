@@ -1,21 +1,18 @@
 import { createPrologueError, fingerprintText, isPrologueError, mintRef, type ExactRef } from '../../kernel/core/index.js';
-import type { RunBinding } from "./taskboard.js";
+import { isTerminal, type NodeAttempt, type RunBinding } from "./taskboard-contract.js";
 import { assertBoardAccess, type BoardAccess } from "./board-access.js";
-import type { SubagentRequest } from './subagent.js';
+import type { SubagentLink, SubagentRegistry, SubagentRequest } from './subagent.js';
 import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type NodeProposal, type RunBoard, type TaskNode } from './taskboard.js';
 import { openCollaborationAttempt, type CollaborationCell } from "./run-collaboration.js";
 import { readDispatchVerdict, type DispatchVerdict, type CollaborationHost } from "./collaboration-host.js";
 
 interface PlacementBoards { readonly store: RunBoard; readonly limits: BoardLimits; readonly now: () => Promise<number> }
-export function finishedStep(state: TaskNode["state"]): boolean {
-  return state === "succeeded" || state === "failed" || state === "cancelled";
-}
 function stepTitle(instruction: string): string {
   const first = instruction.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "subagent task";
   return first.length > 80 ? `${first.slice(0, 77)}...` : first;
 }
 export const passSteps = async (input: {
-  readonly boards: PlacementBoards;
+  readonly boards: Pick<PlacementBoards, "store" | "now"> & { readonly limits?: BoardLimits };
   readonly ref: ExactRef<"task-board">;
   readonly ids: readonly string[];
   readonly to: (from: BoardAssignee | undefined) => BoardAssignee | undefined;
@@ -38,7 +35,7 @@ export const passSteps = async (input: {
           to: input.to(node.assignee),
           note: input.note,
           atMs,
-          limits: input.boards.limits,
+          ...(input.boards.limits && { limits: input.boards.limits }),
           ...(input.scope === undefined ? {} : { scope: input.scope }),
         });
         input.passed?.(id, node.assignee, committed.nodes.find(one => one.id === id)!);
@@ -150,7 +147,7 @@ export class SubagentPlacement {
         // Once its attempt opened: the new step is cancelled, so no one is left holding a step nothing runs.
         undo: async (generation?: number) => {
           const current = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === id);
-          if (current === undefined || finishedStep(current.state)) return;
+          if (current === undefined || isTerminal(current.state)) return;
           if (current.assignee?.kind !== "session" || current.assignee.id !== childRef.id) return;
           if (generation !== undefined && current.generation !== generation) return;
           await plan.boards.store.transition({
@@ -175,7 +172,7 @@ export class SubagentPlacement {
           ids: [named.id],
           to: () => from,
           note: `subagent "${key}" was not dispatched`,
-          mayPass: (node) => !finishedStep(node.state)
+          mayPass: (node) => !isTerminal(node.state)
             && node.assignee?.kind === "session"
             && node.assignee.id === childRef.id
             && (generation === undefined || node.generation === generation),
@@ -186,14 +183,22 @@ export class SubagentPlacement {
   };
 }
 
+/** Opening another step settles the assigned attempt without a reason. Only this exact
+ * Run's cancellation can return the assignment, never the settlement of an answered question. */
+export function cancelledChildAttempt(registry: Pick<SubagentRegistry, "reportOf">, child: SubagentLink, attempt: NodeAttempt | undefined): boolean {
+  return attempt?.run?.id === child.run.id &&
+    (attempt.reason?.code === "RUN_CANCELLED" || registry.reportOf(child.ref)?.state === "cancelled");
+}
+
 /**
- * What a child's attempt leaves unfinished goes back to whoever holds the step above it now (the dispatching session, unless
- * that step has since changed hands); a step the child finished stays as it reported it. Dispatch and continuation share it.
+ * What a child's attempt leaves unfinished goes back to whoever holds the dispatching step now (the dispatching session, unless
+ * that step has since changed hands); a step the child finished stays as it reported it. Dispatch, continuation and restart share it.
  */
-export function handBackStep(input: {
+export async function handBackStep(input: {
   readonly boards: Parameters<typeof passSteps>[0]["boards"]; readonly ref: ExactRef<"task-board">;
   readonly step: { readonly node: string; readonly generation: number }; readonly above: string | undefined;
-  readonly child: ExactRef<"session">; readonly parentSession: ExactRef<"session">; readonly childKey: string; readonly state: string;
+  readonly child: ExactRef<"session">; readonly parentSession: ExactRef<"session"> | undefined;
+  readonly outcome?: { readonly childKey: string; readonly state: string };
   readonly onHandback: (generation: number) => void;
 }): Promise<void> {
   const { boards, ref, step, child, parentSession } = input;
@@ -201,16 +206,19 @@ export function handBackStep(input: {
     const holder = input.above === undefined ? undefined : boards.store.get(ref).nodes.find((one) => one.id === input.above)?.assignee;
     return holder?.kind === "session" ? mintRef("session", holder.id) : parentSession;
   })();
+  if (owner === undefined || owner.id === child.id) return;
   return passSteps({
     boards,
     ref,
     ids: [step.node],
     scope: { node: step.node, generation: step.generation },
     to: () => owner,
-    note: `subagent "${input.childKey}" ended (${input.state}) without finishing this step; it is back with the one that dispatched it`,
-    mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.id,
+    note: input.outcome === undefined
+      ? "the run holding this step did not survive a restart; it is back with the one that dispatched it"
+      : `subagent "${input.outcome.childKey}" ended (${input.outcome.state}) without finishing this step; it is back with the one that dispatched it`,
+    mayPass: (node) => !isTerminal(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.id,
     passed: (_id, _from, committed) => {
-      if (owner.id === parentSession.id) input.onHandback(committed.generation);
+      if (owner.id === parentSession?.id) input.onHandback(committed.generation);
     },
   });
 }

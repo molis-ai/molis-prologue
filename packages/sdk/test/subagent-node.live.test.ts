@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionCommands } from "../src/session/core/index.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ import { createNodeHost } from "../src/node.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
+import { boardOf } from "./support/boards.js";
 import {
   APP,
   ASK_WRITE_ALLOW_ORCHESTRATION,
@@ -2285,6 +2286,84 @@ describe("subagent-writeback", () => {
     calls("c1", "dispatch-subagent", { instruction: "CHILD: look around", tools: [], idempotencyKey: "kid", ...extra });
 
   describe("子任务后台化与父亲让出（真实 Node Host、真磁盘 Session）", () => {
+    it.each([
+      ["direct", false, "running"], ["split", false, "running"], ["nested", false, "running"], ["nested", true, "running"],
+      ["board", true, "running"], ["direct", false, "blocked"], ["direct", false, "ready"],
+    ] as const)(
+      "returns a withdrawn step after shutdown stops between settlement and handback (%s, retry %s, %s)", async (placement, retry, state) => {
+        const storageRoot = temp("wb-close-"), cut = temp("wb-cut-"), held = deferred();
+        const split = placement === "split", nested = placement === "nested" || split;
+        let hold = !retry, opened = false;
+        const { host, bodies } = scriptedNodeHost(storageRoot, {
+          parent: [dispatchChild({ background: true, ...(nested && { node: "leaf" }), ...(split && { tools: ["board-open"] }) }), says("Handed out.")],
+          child: [split ? calls("open", "board-open", { node: "receipt" }) : says("Read it."), says("late")], woken: [],
+        }, who => {
+          if (who !== "child" || !hold) return;
+          if (split && !opened) { opened = true; return; }
+          return held.promise;
+        });
+        const { runtime, session, rootRef, start } = await boot({ ...host, async cancelModelNetwork() { held.resolve(); } });
+        const other = await runtime.sessions.create();
+        const node = { dependsOn: [], onFailure: "block-for-human" as const };
+        const board = await boardOf(runtime.boards, { nodes: [
+          { ...node, id: "root", title: "root", assignee: session.ref },
+          { ...node, id: "middle", title: "middle", parent: "root", assignee: other.ref },
+          { ...node, id: "leaf", title: "leaf", parent: "middle" },
+          ...(split ? [{ ...node, id: "receipt", title: "receipt", parent: "leaf" }] : []),
+        ] });
+        const collaboration = { board: board.ref.id, ...(placement !== "board" && { node: "root" }) };
+        const { run } = await runtime.startAgentRun({ session, collaboration, rootRef, start, agent: { idempotencyKey: "handoff", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        if (retry) {
+          await waitUntil(() => runtime.subagents.list()[0]?.state === "completed");
+          const first = runtime.subagents.list()[0]!;
+          hold = true;
+          await runtime.subagents.continue({ child: first.ref, history: "session",
+            expected: { parent: { session: session.ref, run: run.ref }, expectedRun: first.run },
+            start: { ...start, messages: [{ role: "user", text: "CHILD: carry on" }] }, agent: { idempotencyKey: "again", mode: "build" } });
+        }
+        await waitUntil(() => bodies.filter(one => one.who === "child").length === (retry || split ? 2 : 1) && (retry || runtime.waits.list()[0]?.state === "waiting"));
+        const child = runtime.subagents.list()[0]!, step = child.authority!;
+        if (state !== "running") await runtime.boards.transition({ ref: step.board, nodeId: step.node, to: "blocked" });
+        if (state === "ready") await runtime.boards.transition({ ref: step.board, nodeId: step.node, to: "ready" });
+        let captured = false;
+        runtime.boards.subscribe(event => {
+          if (event.type !== "attempt" || event.state !== "settled" || event.board !== step.board.id || event.nodeId !== (split ? "receipt" : step.node)) return;
+          cpSync(storageRoot, cut, { recursive: true });
+          captured = true;
+        });
+        try { await runtime.shutdown(); } finally { held.resolve(); }
+        runtimes.pop();
+        expect(captured).toBe(true);
+        for (const root of [storageRoot, cut, cut]) {
+          const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
+          runtimes.push(again);
+          await again.sessions.open(session.ref);
+          const nodes = again.boards.get(step.board).nodes;
+          const returned = nodes.find(one => one.id === step.node)!;
+          expect(returned.attempts.at(-1)).toMatchObject({ state: "settled", run: child.run });
+          const active = split ? nodes.find(one => one.id === "receipt")! : returned;
+          expect(active.attempts.at(-1)).toMatchObject({ run: child.run, reason: { code: "RUN_CANCELLED" } });
+          if (split) {
+            expect(returned.attempts.at(-1)?.reason).toBeUndefined();
+            expect(active.assignee?.id).toBe(child.session.id);
+          }
+          expect(returned.assignee?.id, root === cut ? "after the cut" : "after a clean shutdown").toBe(session.ref.id);
+          expect(returned.state).toBe(state);
+          expect(returned.generation).toBe(step.generation + 1);
+          expect(nodes.find(one => one.id === "middle")?.assignee?.id).toBe(other.ref.id);
+          expect(again.subagents.get(child.ref)?.state).toBe("cancelled");
+          if (!retry) {
+            expect(again.waits.list()[0]?.state).toBe("failed");
+            await vi.waitFor(() => expect(again.boards.get(step.board).nodes.find(one => one.id === "root")?.continuation?.state).toBe("eligible"));
+          }
+          expect(again.ledgerFailures).toEqual([]);
+          await again.shutdown();
+          runtimes.pop();
+        }
+      }, 30_000,
+    );
+
     it("records shutdown for both the live parent and the child it cancels", async () => {
       const storageRoot = temp("wb-shutdown-"), held = deferred();
       let parentCalls = 0;
@@ -2846,7 +2925,7 @@ describe("subagent-parked-answer", () => {
   const ended = async (run: Run) => vi.waitFor(() => expect(run.state).toBe("completed"), { timeout: 15_000, interval: 20 });
 
   // SAI-06/10: actual Node storage and loopback HTTP model; reopening creates a new Runtime, not a registry mock.
-  for (const failure of ["none", "delivery", "projection", "projection-held", "parent-waiting", "park-write", "workspace"] as const) it(`parked SDK child recovery: ${failure}`, async () => {
+  for (const failure of ["none", "queued-restart", "delivery", "projection", "projection-held", "parent-waiting", "park-write", "workspace"] as const) it(`parked SDK child recovery: ${failure}`, async () => {
     const home = mkdtempSync(join(tmpdir(), "prologue-child-parked-")); cleanups.push(() => rmSync(home, { recursive: true, force: true }));
     const workspace = failure === "workspace" ? join(home, "dir") : undefined;
     if (workspace !== undefined) { mkdirSync(workspace); writeFileSync(join(workspace, "current.txt"), "ORIGINAL_WORKSPACE_59"); }
@@ -2903,7 +2982,8 @@ describe("subagent-parked-answer", () => {
     const child = first.subagents.list()[0]!, pending = (await first.restorePendings()).find(one => one.origin?.run === child.run.id)!;
     if (failure === "park-write") fail = failure;
     await first.shutdown();
-    const runtime = await open(), before = (await runtime.sessions.inspectRecovery(child.session)).runs.find(one => one.ref.id === child.run.id)!;
+    let runtime = await open();
+    const before = (await runtime.sessions.inspectRecovery(child.session)).runs.find(one => one.ref.id === child.run.id)!;
     if (failure === "park-write") {
       expect(before?.parked).toBeUndefined(); expect(before?.canAnswer).toBe(false);
       // Not parked: a crash orphan with no unknown write, so the child is settled as failed, not left in reconciliation (OM-O02).
@@ -2940,9 +3020,22 @@ describe("subagent-parked-answer", () => {
     await runtime.sessions.inspectRecovery(child.session);
     expect(runtime.subagents.get(child.ref)?.state).toBe("failed");
     expect(requests).toHaveLength(callsBefore);
-    const opened = (await runtime.sessions.open(child.session))!;
+    let opened = (await runtime.sessions.open(child.session))!;
     const waiting = (await opened.inputQueue()).queued;
     expect(waiting).toHaveLength(1);
+    if (failure === "queued-restart") {
+      const step = child.authority!;
+      const waits = runtime.waits.list().map(one => [one.ref.id, one.state]);
+      await runtime.shutdown();
+      runtime = await open();
+      opened = (await runtime.sessions.open(child.session))!;
+      expect((await opened.inputQueue()).queued.map(one => one.inputId)).toEqual([waiting[0]!.inputId]);
+      expect(runtime.boards.get(step.board).nodes.find(one => one.id === step.node)).toMatchObject({
+        assignee: child.session, generation: step.generation,
+      });
+      expect(runtime.waits.list().map(one => [one.ref.id, one.state])).toEqual(waits);
+      continuation.start.credentialRef = (await runtime.credentials.write({ label: "synthetic again", secret: { plaintext: new TextEncoder().encode("test-only") } })).ref;
+    }
     const resume = { ...continuation, queued: [waiting[0]!.inputId] };
     await expect(runtime.sessions.answerInterrupted(child.session, child.run, before.version, pending.ref, { kind: "text", text: "duplicate" })).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
     if (renewedRoot !== undefined && workspace !== undefined) {

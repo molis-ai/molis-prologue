@@ -15,6 +15,7 @@
  *   同样过 `unknownWritesCheck`（`closeEndedAttempt`）。有：节点还在 `running` 就进 `needs-reconciliation`，尝试记
  *   `needs-reconciliation`（`RUN_INTERRUPTED`），不交还（113-7 R4-10）。没有：尝试记 `settled`，孩子没做完的步骤交还派出方，
  *   节点不动。
+ * - `settled` 且同一跑已取消、帮手还持有原代次未完成的步骤：进程可能断在尝试收场与步骤交还之间。沿用终态检查，只补交还或转待核对，保留原尝试。
  * - `dispatching`、没有 Run（意图上了板，进程在绑定之前就没了；绑定早于首个 Provider 请求，所以一个请求都没发过）：
  *   尝试记 `refused`（`DISPATCH_INTERRUPTED`），孩子没做完的步骤交还派出方，不自动重派。
  * - `running`、Run 停放在一道题上（正常关机时只在等人回答），题还开着或已回答、还没交出：不动。回答交出时收成 `settled`；
@@ -23,7 +24,7 @@
  * - 续跑把一步交回孩子、一次尝试都还没开，进程就没了（任务板重构 T5）：那一跑不会再起来。按 `abandonResume` 放回续跑
  *   之前的样子（`restoreUnstartedResumes`），和在线时起跑被拒同一条路。
  *
- * 交还派出方的规则和在线时一样：节点没结束、负责人是那次尝试的会话、它有父步骤且父步骤的负责人是另一个会话。
+ * 交还走在线的 handBackStep。派出方的步骤取自原授权，它可以隔着几层，不能把中间步骤的负责人当成派出方。
  *
  * **中途崩溃不卡死**：先动节点（`running` → `blocked` / `needs-reconciliation`）、再交还、最后才收尝试。尝试收场之前任何
  * 一笔写不下去或进程又没了，尝试还开着，下一次恢复按同一条路再走一遍（节点已经不在 `running` 就不再转，负责人已经换了就
@@ -37,7 +38,8 @@ import { isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { sessionTreeView, type SessionTreeEdgeSource } from "./session-tree.js";
-import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
+import { cancelledChildAttempt, handBackStep } from "./subagent-placement.js";
+import { stillHeld, type NodeAttempt, type RunBoard } from "./taskboard-contract.js";
 import type { SubagentRegistry } from "./subagent.js";
 
 /** 一次尝试（它的会话、它那一跑）底下有没有结果未知的写。 */
@@ -95,7 +97,7 @@ interface AttemptRecoveryInput {
    * 子任务登记表：放回一步时，那个孩子记下这一步的新一代（在线时 `abandonResume` 之后同样记），下一次续跑按它核。
    * 不给（只有板、没有子任务的地方）就只放回板上那一步。
    */
-  readonly subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">;
+  readonly subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority" | "reportOf">;
   readonly nowMs: number;
   readonly ledgerFailures: AuditEntry[];
   readonly noteLedgerFailure?: (entry: Omit<AuditEntry, "seq">) => void;
@@ -113,40 +115,36 @@ function recordFailure(input: Pick<AttemptRecoveryInput, "ledgerFailures" | "not
   }
 }
 
-const finished = (state: TaskNode["state"]): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
+/** The recorded child must match the attempt, not just a session now working on the same board. */
+function childAt(subagents: AttemptRecoveryInput["subagents"], ref: ExactRef<"task-board">, nodeId: string, attempt: NodeAttempt) {
+  const child = subagents?.linkForSession(attempt.session.id, attempt.run?.id);
+  const authority = child?.authority;
+  if (child && authority?.board.id === ref.id && authority.node === nodeId && authority.generation === attempt.generation) {
+    return { child, authority };
+  }
+}
 
-/** 孩子没做完的步骤交还派出方（父步骤的负责人会话，或顶层子步骤的 `attempt.origin.session`）；不满足规则就不动。 */
+/** 有原派出记录时，连同原授权交给在线归还逻辑。未登记的尝试只用任务板上的派出关系。 */
 async function handBack(
   boards: RunBoard,
   ref: ExactRef<"task-board">,
   nodeId: string,
   attempt: NodeAttempt,
   nowMs: number,
-  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
+  subagents?: AttemptRecoveryInput["subagents"],
 ): Promise<void> {
-  const board = boards.get(ref);
-  const node = board.nodes.find((one) => one.id === nodeId);
-  if (node === undefined || finished(node.state)) return;
-  if (node.assignee?.kind !== "session" || node.assignee.id !== attempt.session.id) return;
-  const holder = node.parent === undefined
-    ? attempt.origin?.session
-    : board.nodes.find((one) => one.id === node.parent)?.assignee;
-  if (holder?.kind !== "session" || holder.id === attempt.session.id) return;
-  const committed = await boards.handOver({
-    ref,
-    nodeId,
-    from: node.assignee,
-    to: holder,
-    note: "the run holding this step did not survive a restart; it is back with the one that dispatched it",
-    atMs: nowMs,
+  const node = boards.get(ref).nodes.find(one => one.id === nodeId);
+  if (!node || !stillHeld(node, attempt)) return;
+  const dispatch = childAt(subagents, ref, nodeId, attempt);
+  await handBackStep({
+    boards: { store: boards, now: async () => nowMs }, ref,
+    step: { node: nodeId, generation: attempt.generation }, child: attempt.session,
+    above: dispatch?.authority.parentNode ?? node.parent,
+    parentSession: dispatch?.child.parentSession ?? (node.parent === undefined ? attempt.origin?.session : undefined),
+    onHandback(generation) {
+      if (dispatch) subagents?.recordAuthority(dispatch.child.ref, { ...dispatch.authority, generation });
+    },
   });
-  const generation = committed.nodes.find((one) => one.id === nodeId)?.generation;
-  if (generation !== undefined && subagents !== undefined) {
-    const child = subagents.linkForSession(attempt.session.id, attempt.run?.id);
-    if (child?.authority?.board.id === ref.id && child.authority.node === nodeId && holder.id === child.parentSession.id) {
-      subagents.recordAuthority(child.ref, { ...child.authority, generation });
-    }
-  }
 }
 
 /**
@@ -161,7 +159,7 @@ export async function closeInterruptedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
-  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
+  subagents?: AttemptRecoveryInput["subagents"],
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   // 上一次恢复已经把节点转进对账、尝试还没收就断了：这一次跟着节点收，不因此刻的判断翻转把两边收得对不上。
@@ -188,18 +186,19 @@ async function closeEndedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
-  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
+  subagents?: AttemptRecoveryInput["subagents"],
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   const held = node?.state === "needs-reconciliation" ||
     (attempt.run !== undefined && unknownWrites({ session: attempt.session.id, run: attempt.run.id }));
-  if (!held) {
-    await handBack(boards, ref, nodeId, attempt, nowMs, subagents);
-    await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: "settled", atMs: nowMs });
-    return;
-  }
-  if (node?.state === "running") await boards.transition({ ref, nodeId, to: "needs-reconciliation" });
-  await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: "needs-reconciliation", reason: { code: "RUN_INTERRUPTED" }, atMs: nowMs });
+  if (!held) await handBack(boards, ref, nodeId, attempt, nowMs, subagents);
+  else if (node?.state === "running") await boards.transition({ ref, nodeId, to: "needs-reconciliation" });
+  // An already durable outcome keeps its original reason and time, including on a second restart.
+  if (attempt.state === "settled") return;
+  await boards.settleAttempt({
+    ref, nodeId, attemptId: attempt.id, state: held ? "needs-reconciliation" : "settled",
+    ...(held && { reason: { code: "RUN_INTERRUPTED" } }), atMs: nowMs,
+  });
 }
 
 /** 一块板上的所有没收场的尝试。一条失败不挡后面的：记下来，继续。 */
@@ -207,11 +206,18 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
   const { boards, unfinishedRunIds, nowMs } = input;
   for (const start of boards.get(ref).nodes) {
     for (const seen of start.attempts) {
-      if (seen.state !== "dispatching" && seen.state !== "running") continue;
+      // Shutdown can stop between recording cancellation and returning the step. An answer
+      // queued for a parked child also settles its attempt, but leaves the step with that child.
+      if (seen.state === "settled") {
+        if (start.state !== "running" && start.state !== "blocked" && start.state !== "ready") continue;
+        if (seen !== start.attempts.at(-1) || !stillHeld(start, seen) || !seen.run) continue;
+        const dispatch = childAt(input.subagents, ref, start.id, seen);
+        if (!dispatch || !input.subagents || !cancelledChildAttempt(input.subagents, dispatch.child, seen)) continue;
+      } else if (seen.state !== "dispatching" && seen.state !== "running") continue;
       const settle = async (state: "settled" | "refused" | "needs-reconciliation", reason?: string, note?: string): Promise<void> => {
         await boards.settleAttempt({
           ref,
-                nodeId: start.id,
+          nodeId: start.id,
           attemptId: seen.id,
           state,
           ...(reason === undefined ? {} : { reason: { code: reason, ...(note === undefined ? {} : { note }) } }),
@@ -232,7 +238,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
             code: "RECOVERY_UNKNOWN",
           });
         } else if (unfinishedRunIds.has(seen.run.id)) {
-          await closeInterruptedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
+          if (seen.state === "running") await closeInterruptedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
         } else {
           await closeEndedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
         }
