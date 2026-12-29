@@ -15,6 +15,7 @@ export default defineConfig({
       tsconfig: "tsconfig.typecheck.json",
     },
     environment: "node",
+    globalSetup: ["scripts/vitest-temporary.mjs"],
     reporters: ["default"],
   },
 });
