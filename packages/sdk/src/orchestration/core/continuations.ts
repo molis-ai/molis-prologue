@@ -89,10 +89,10 @@ export function createContinuationDriver(deps: {
   /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
   readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">, attachments?: readonly EnvelopeAttachment[], source?: StartStep["scope"] & { readonly continuationId: string }) => Promise<void>;
   /**
-   * 在这一步上做过的子任务的回报，等它们结束（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
+   * 等这次等待观察到的子任务回报（键与写回那一份相同：先到的写，后到的是同一封）。等待的结果之前先放进去，
    * 接着干的那一跑一定看得见孩子说了什么。
    */
-  readonly reportsOf: (board: string, node: string) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session">; readonly attachments?: readonly EnvelopeAttachment[] }[]>;
+  readonly reportsOf: (board: string, node: string, attempt: string | undefined) => Promise<readonly { readonly key: string; readonly text: string; readonly from: ExactRef<"session">; readonly attachments?: readonly EnvelopeAttachment[] }[]>;
   readonly host?: CollaborationHost;
   /** 这个会话此刻有一跑在跑或正在开（一个会话同时只起一轮）。不给就当从不忙。 */
   readonly sessionBusy?: (session: string) => boolean;
@@ -168,8 +168,11 @@ export function createContinuationDriver(deps: {
     const work = (async () => {
       const wait = deps.waits.get(continuation.wait.ref.id);
       for (const [index, condition] of (wait?.on ?? []).entries()) {
-        if (condition.kind !== "node" || !observedEnd(wait?.observations[index])) continue;
-        for (const one of await deps.reportsOf(condition.board, condition.node)) {
+        const seen = wait?.observations[index];
+        if (condition.kind !== "node" || !observedEnd(seen)) continue;
+        // A withdrawn reservation never ran. There is no report to collect from a later holder.
+        if (seen?.fact === "node-called-off" && seen.source?.version === undefined) continue;
+        for (const one of await deps.reportsOf(condition.board, condition.node, seen?.source?.version)) {
           await deps.material(continuation.target.session, one.key, one.text, one.from, one.attachments);
         }
       }
@@ -667,9 +670,9 @@ function readAnswer(answer: unknown): ContinuationStartAnswer {
   return { refused: { code: "HOST_FAILED" } };
 }
 
-/** Only the children that actually worked on this step contribute a report to the next turn. */
+/** A step can have a new worker before the continuation starts. Never await a replacement for an observed attempt. */
 export async function stepReports(boards: Pick<RunBoard, "get">, subagentRegistry: Pick<SubagentRegistry, "links" | "reportOf" | "settledOf">,
-  board: string, node: string): Promise<ReturnType<typeof subagentResultMaterial>[]> {
+  board: string, node: string, attempt: string | undefined): Promise<ReturnType<typeof subagentResultMaterial>[]> {
   let nodes: ReturnType<typeof boards.get>["nodes"];
   try {
     nodes = boards.get(mintRef("task-board", board)).nodes;
@@ -678,7 +681,7 @@ export async function stepReports(boards: Pick<RunBoard, "get">, subagentRegistr
     throw error;
   }
   const step = nodes.find((one) => one.id === node);
-  const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
+  const runs = new Set((step?.attempts ?? []).flatMap((one) => one.run && (attempt === undefined || attempt === one.id) ? [one.run.id] : []));
   const out: ReturnType<typeof subagentResultMaterial>[] = [];
   for (const child of subagentRegistry.links().filter((one) => !one.queued && one.unstartedRun !== one.run.id && runs.has(one.run.id))) {
     const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
