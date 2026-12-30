@@ -57,6 +57,8 @@
 
 - **只给点名的工具：`toolFilter`。** 和 `forSession` 同一个方向：范围要窄是登记时的一次明写决定，名单外的工具、说不出工具名的那几次（会话起止、子 Agent 起停）根本不叫它，不算进 `ran`，也不为它拷输入。
 
+- **门前那几条在等的时候，这一跑停了就不再等。** `tool-before` 的处理器拿得到这次调用的停止信号（`HookContext.signal`）；一停就抛 `CANCELLED`，执行次数为零，后面的钩子不叫，迟到的回话没有去处。
+
 - **事后那几个点默认不等、不挡（`D-52`）。** `tool-after`、`tool-failed`、`session-start`、`session-end`、`session-stop-failed`、`subagent-end` 上没写 `blocking` 的登记在后台按登记顺序跑，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。挂了、超时了或说了 `deny` 的不静默丢：Runtime 内置总线记一条审计 `hook-detached-failed`（钩子 id、触发点、结果码；不带输入与理由），业务结果不变。要挡就明写 `blocking: true`。门前那几个点（`tool-before`、`prompt-submit`、`compaction-before`……）照旧默认挡。硬拒绝之下事后钩子同样一个都不跑。
 
 - **并行与重入（PL-19）** 按调用链的实际重入深度区分递归和并发。独立调用即使在同一会话也不共用递归计数。Node 的异步上下文跨 await，WebView 只保证同步栈和直接捕获的作用域。

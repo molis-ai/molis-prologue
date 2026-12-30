@@ -14566,6 +14566,10 @@ export type UiAction = Readonly<{
     what: "wait";
     ms: number;
 }> | Readonly<{
+    what: "viewport";
+    width: number;
+    mobile: boolean;
+}> | Readonly<{
     what: "upload";
     from: readonly string[];
 }> | Readonly<{

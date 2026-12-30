@@ -873,8 +873,8 @@ export function createToolInvoker(input: {
         const hookOrigin = originNow();
         // 只读没有「问一声」那一档（没有可停的待批）：显式拒绝上面已经拦了，递给钩子的地板只能是放行。
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
-          ...(hookOrigin === undefined ? {} : { origin: hookOrigin }) }, { outcome: "allow", reason: "rule-allow" });
-        assertOpen();
+          ...(hookOrigin === undefined ? {} : { origin: hookOrigin }), ...(signal && { signal }) }, { outcome: "allow", reason: "rule-allow" });
+        assertCanStart();
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
@@ -1047,10 +1047,11 @@ export function createToolInvoker(input: {
           toolName: registration.name,
           input: args,
           ...(hookOrigin === undefined ? {} : { origin: hookOrigin }),
+          ...(signal && { signal }),
         },
         floor,
       );
-      assertOpen();
+      assertCanStart();
       if (hooked.rewritten !== undefined) {
         // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
         // 而不是「同一笔换了参数」。
@@ -1341,7 +1342,7 @@ export function createToolInvoker(input: {
        * （底线 #3）。可并发读照常。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
        */
       let reconcile = false;
-      const discardedRead = "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.";
+      const discardedRead = "TOOL_INTERRUPTED: this call was cancelled while it was under way; any result of this read-only tool was discarded. Nothing changed.";
       for (const { concurrent, calls: segment } of segments) {
         if (reconcile && !concurrent) {
           const { item, index } = segment[0]!;

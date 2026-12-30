@@ -1,4 +1,4 @@
-import { armBoundedTimeout, createPrologueError, isPrologueError, redactPublicText, withinTimeout } from "../../kernel/core/index.js";
+import { armBoundedTimeout, awaitWhileActive, createPrologueError, isPrologueError, redactPublicText, withinTimeout } from "../../kernel/core/index.js";
 import { stricter, type EffectOrigin, type PolicyDecision, type PolicyOutcome } from "../../effect-policy/core/index.js";
 
 /**
@@ -137,8 +137,11 @@ export interface HookContext {
    */
   readonly origin?: EffectOrigin;
   /**
-   * 后台跑的那几条（事后观测点上不等的）才有：总线关闭（`close`）时它被掐掉。拿它去停自己起的外部活——内置的
-   * 命令型 / HTTP 型 / Prompt 型执行器见它已掐就不再起。
+   * 该停下的时候被掐掉。拿它去停自己起的外部活——内置的命令型 / HTTP 型 / Prompt 型执行器见它已掐就不再起。
+   *
+   * - `tool-before`：这次调用所属的那一跑停了（取消、撤权、关机）。处理器可以在这里等人、等一样东西腾出来，
+   *   等多久由自己的 `timeoutMs` 定；一停，`fire` 立刻不再等它，处理器该自己收掉在等的那一份。
+   * - 后台跑的那几条（事后观测点上不等的）：总线关闭（`close`）。
    */
   readonly signal?: AbortSignal;
 }
@@ -225,6 +228,8 @@ export interface HookBus {
    *
    * `floor` 是**钩子之前**已经定下的处置。钩子只能在它之上加严：
    * 硬拒绝谁也盖不过，`deny` 不会因为某个钩子说 `allow` 而变成放行。
+   *
+   * 带了 `signal` 的，掐掉那一刻抛 `CANCELLED`：不等还没回话的那一条，也不再叫后面的。迟到的回话没有去处。
    */
   fire(context: HookContext, floor: PolicyDecision): Promise<HookOutcome>;
   /**
@@ -607,12 +612,18 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
         later: false,
         input: context.input,
       };
+      const assertNotStopped = (): void => {
+        if (context.signal?.aborted) throw createPrologueError("CANCELLED", "The call was stopped while its hooks were deciding; nothing was run.");
+      };
       for (const registration of inline) {
+        assertNotStopped();
         ran += 1;
         let verdict: HookVerdict;
         try {
-          verdict = await runOne(registration, context, state.input, generation);
+          verdict = await awaitWhileActive(runOne(registration, context, state.input, generation), context.signal);
         } catch (error) {
+          // 停了就是停了，不记成这条钩子的失败。
+          assertNotStopped();
           // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
           // 变成允许，是这块最不能有的行为。
           notes.push({

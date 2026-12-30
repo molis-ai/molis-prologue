@@ -381,9 +381,9 @@ export function createLoopScope(
           ? "TOOL_INTERRUPTED: this turn was interrupted before the tool ran. Nothing ran."
           : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     for (const missed of calls) {
-      // 提前开跑过的读：**不说「什么都没跑」**——它跑了，只是这一轮作废，结果丢了；世界没变。
+      // 提前开跑过的读：**不说「什么都没跑」**——它可能跑了，也可能还停在动手前的钩子里；这一轮作废，结果丢了；世界没变。
       const text = earlyStarts.has(missed)
-        ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; the read-only tool had already started and its result was discarded. Nothing changed.`
+        ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; this read-only call was under way and any result of it was discarded. Nothing changed.`
         : untouched;
       state.resultCount++;
       input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });
