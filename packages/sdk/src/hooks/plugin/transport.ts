@@ -59,10 +59,10 @@ function must(text: string, what: string, maxChars = MAX_HOOK_OUTPUT_CHARS): Hoo
   return verdict;
 }
 
-/** 总线已经关了（后台钩子的 `signal` 已掐）就不再起外部的活：关机之后不该再冒出一个进程或一记请求。 */
+/** 该停了（总线关了，或这次调用所属的那一跑停了，`signal` 已掐）就不再起外部的活：停下之后不该再冒出一个进程或一记请求。 */
 function notCancelled(context: HookContext): void {
   if (context.signal?.aborted === true) {
-    throw createPrologueError("CANCELLED", "The hook bus closed before this hook started; nothing was run.");
+    throw createPrologueError("CANCELLED", "The run or the hook bus stopped before this hook started; nothing was run.");
   }
 }
 

@@ -68,7 +68,7 @@ describe("中断的工具结果占位", () => {
       expect(result.usage).toHaveLength(1);
       expect.soft(result.toolCalls.map(call => call.id)).toEqual(ids);
       expect(events.filter(event => event.type === "tool-result")).toMatchObject([
-        { callId: "call_read_1", outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: expect.stringContaining("already started") },
+        { callId: "call_read_1", outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: expect.stringContaining("under way") },
         { callId: "call_read_2", outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: expect.stringContaining("Nothing ran") },
       ]);
     } finally {

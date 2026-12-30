@@ -669,3 +669,26 @@ describe("取消一跑时通知 App 自带的执行器（不等期限）", () =>
     }
   }, 15_000);
 });
+
+describe("动手前的钩子在等，这一跑停了", () => {
+  it.each(["read", "local_write"] as const)("**%s 工具马上结束，执行次数为零**", async (effectKind) => {
+    const runtime = await ready({ effectKind });
+    const stop = new AbortController();
+    let waiting!: () => void;
+    const reached = new Promise<void>((resolve) => { waiting = resolve; });
+    let ran = 0;
+    runtime.hooks.register({ id: "waits", event: "tool-before", timeoutMs: Infinity, handler: () => { waiting(); return new Promise(() => {}); } });
+    const call = runtime.createToolInvoker().invoke({
+      request: { name: "t", args: {} },
+      run: async () => { ran += 1; return "done"; },
+      recheck: () => true,
+      now: await runtime.readClock(),
+      signal: stop.signal,
+    });
+    await reached;
+    stop.abort();
+    await expect(call).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(ran).toBe(0);
+    await runtime.shutdown();
+  });
+});

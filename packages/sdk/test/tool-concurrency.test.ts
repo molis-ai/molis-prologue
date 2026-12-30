@@ -292,7 +292,7 @@ describe("Agent 循环：只读且幂等的调用同时飞，结果按原序交�
     expect(f.results.map((one) => [one.callId, one.errorCode])).toEqual(
       ["c1", "c2", "c3", "c4", "c5", "c6"].map((id) => [id, "TOOL_INTERRUPTED"]),
     );
-    expect(f.results.slice(0, 2).every((one) => one.text.includes("already started") && one.text.includes("discarded"))).toBe(true);
+    expect(f.results.slice(0, 2).every((one) => one.text.includes("under way") && one.text.includes("discarded"))).toBe(true);
     expect(f.results.slice(2).every((one) => one.text.includes("Nothing ran"))).toBe(true);
     await f.runtime.shutdown();
   }, 20_000);

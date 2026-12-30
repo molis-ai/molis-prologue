@@ -937,8 +937,35 @@ describe("模型这条路", () => {
     await runtime.shutdown();
   });
 
+  it("**`viewport` 换一次宽度，之前的观察全部作废**；桌面没有这一种，形状不对当场失败", async () => {
+    const { runtime, runner, tool } = await withTools();
+    const page = createMemorySurface({ kind: "browser", scope: "http://localhost:4310" });
+    const target = runtime.surfaces.attach(page);
+    const registration = tool("surface-act");
+    const look = async (ref = target.ref) =>
+      (await runtime.surfaces.observe({ targetRef: ref, kind: "window-metadata", nowMs: (await runtime.readClock()).wallTimeMs })).ref.id;
+    const act = async (observation: string, args: Record<string, unknown>) => runner({ registration, args: { observation, ...args } });
+    const before = await look();
+    expect(await act(before, { do: "viewport", width: 390, mobile: true })).toContain("completed; 1 action(s) performed");
+    expect((await failure(async () => act(before, { do: "pointer", x: 5, y: 5 }))).code).toBe("UI_OBSERVATION_STALE");
+    expect(await act(await look(), { do: "viewport", width: 1280 })).toContain("completed");
+    expect(await act(await look(), { do: "pointer", x: 5, y: 5 })).toContain("completed");
+    expect(page.done().slice(0, 2)).toEqual([{ what: "viewport", width: 390, mobile: true }, { what: "viewport", width: 1280, mobile: false }]);
+    const seen = await look();
+    for (const bad of [{ do: "viewport" }, { do: "viewport", width: "wide" }, { do: "viewport", width: 390, mobile: "yes" }]) {
+      expect((await failure(async () => act(seen, bad))).code, JSON.stringify(bad)).toBe("TOOL_ARGUMENTS_INVALID");
+    }
+    for (const width of [0, -1, 390.5]) expect((await failure(async () => act(seen, { do: "viewport", width }))).code).toBe("UI_ACTION_INVALID");
+    const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT });
+    const deskSeen = await look(runtime.surfaces.attach(desk).ref);
+    expect((await failure(async () => act(deskSeen, { do: "viewport", width: 1280 }))).code).toBe("UI_ACTION_INVALID");
+    expect(page.done()).toHaveLength(3);
+    expect(desk.acts()).toBe(0);
+    await runtime.shutdown();
+  });
+
   it.each([
-    ["person-present", "Stop and wait for them to hand it back"],
+    ["person-present", "observe it once more"],
     ["screen-locked", "The screen is locked"],
     ["driver-unavailable", "tell the person what is missing"],
     ["outside-target", "act only inside its own windows"],

@@ -98,6 +98,12 @@ export type UiAction =
   | Readonly<{ what: "navigate"; url: string }>
   | Readonly<{ what: "wait"; ms: number }>
   /**
+   * **浏览器：** 这一页从现在起按 `width` 个点宽来排，`mobile` 是照手机的样子排。高度、像素密度归驱动。
+   *
+   * 排版换了，坐标就全变了，所以换过之后之前的观察一律不作数，和切应用一样。桌面上没有这一种。
+   */
+  | Readonly<{ what: "viewport"; width: number; mobile: boolean }>
+  /**
    * 把本机一个文件交给这台界面。**按段存**，和策略里的路径同一种形状。
    *
    * 它在闭集里的理由和 `wait` 那条一样，但更要紧：一台能上传的驱动
@@ -342,6 +348,8 @@ export interface UiSurface {
    *
    * 回 `{ image }` 表示这一步的树不够，附上目标窗口的一张 PNG，下一轮模型调用只在这一步的工具结果里看见它。
    * 不回、或回 `void`，就是没有图。不是每一步都给图。
+   *
+   * **做不了的动作必须抛错**（例如驱动还不会 `viewport`），不能不做也照常返回：返回就是做成了，模型会照着去看。
    */
   perform(action: UiAction, expected: UiExpectedTarget): Promise<void | UiActPicture>;
   /** 关掉。之后动作次数为零；失败后的显式清理可重试，只清理原目标。成功关闭不再重复调用。 */
@@ -574,7 +582,7 @@ export function redactSurfaceError(raw: unknown): string {
  * 在一家网站、一个应用上**动手**（点、打字、跳页、按键、拖动、菜单、切应用）归 `external_send`：一次点击可能就是
  * 提交表单、发出消息，改的是那一家的世界，不是这台机器。策略主体是那一家（浏览器的 origin、桌面的应用身份），所以
  * 人对这一家点一次「允许」并要求记住，之后在同一家上的动作不再问（见 `narrowestMatch`）；换一家照样问。
- * 只看不碰的（悬停、滚动、等）归 `read`；落到本机磁盘的下载归 `local_write`；上传与驱动说收不回的另算（见
+ * 只看不碰的（悬停、滚动、等、换个宽度看）归 `read`；落到本机磁盘的下载归 `local_write`；上传与驱动说收不回的另算（见
  * `control-operations.ts`）。
  */
 export function kindOf(action: UiAction): EffectKind {
@@ -590,6 +598,7 @@ export function kindOf(action: UiAction): EffectKind {
     case "hover":
     case "scroll":
     case "wait":
+    case "viewport":
       // 只看不碰：同一作用域里默认放行，显式规则（例如「别碰这一家」）照样拦得住它们。
       return "read";
     case "download":
@@ -635,6 +644,8 @@ export function labelOf(action: UiAction): string {
     }
     case "wait":
       return `wait ${String(action.ms)}ms`;
+    case "viewport":
+      return `lay the page out ${String(action.width)} points wide${action.mobile ? ", as a phone" : ""}`;
     case "upload":
       /*
        * **路径写全。** 批准这一笔的人要看见送出去的是哪一个文件——
@@ -673,6 +684,11 @@ export function assertActionShape(action: UiAction, surface: SurfaceKind): void 
   switch (action.what) {
     case "wait":
       if (!Number.isFinite(action.ms) || action.ms < 0) bad("A wait needs a non-negative number of milliseconds.");
+      return;
+    case "viewport":
+      if (surface !== "browser") bad("Setting the page width is a browser action; a desktop surface has no page to lay out.");
+      if (!Number.isInteger(action.width) || action.width < 1) bad("A page width needs a whole number of points, at least one.");
+      if (typeof action.mobile !== "boolean") bad("A page width needs to say whether it is a phone layout.");
       return;
     case "pointer":
       if (!finite(action.x, action.y)) bad("A pointer action needs finite coordinates.");

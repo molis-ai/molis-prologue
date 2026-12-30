@@ -448,7 +448,7 @@ describe("流式边收边跑：不改世界的调用在流还没结束时就开�
     expect((await waitTerminal(run, seen)).type).toBe("cancelled");
     const placeholder = seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }> | undefined;
     expect(placeholder?.errorCode).toBe("TOOL_INTERRUPTED");
-    expect(placeholder?.text).toContain("already started");
+    expect(placeholder?.text).toContain("under way");
     expect(placeholder?.text).not.toContain("Nothing ran");
     await runtime.shutdown();
   }, 20_000);

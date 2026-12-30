@@ -36,7 +36,7 @@ const REFUSAL_GUIDANCE: Readonly<Record<SurfaceRefusalReason, string>> = {
   "driver-unavailable":
     "The app's computer-use driver is not running or lacks a permission it needs. Do not retry; tell the person what is missing and stop using this surface.",
   "person-present":
-    "The person is using the computer right now. Stop and wait for them to hand it back; do not retry and do not try another way.",
+    "The person is using this right now. Do not act on it and do not try another way. If you have already looked again and it is still refused, stop and wait for them. Otherwise observe it once more: where this app waits for them, that look comes back when they hand it over, and you go on from what it shows.",
   "screen-locked":
     "The screen is locked or nobody is at the computer. Do not act; wait until the person is back and asks you to continue.",
   "outside-target":
@@ -189,6 +189,11 @@ async function surfaceAction(
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"url" must be a nonempty string.');
       }
       return { what: "navigate", url };
+    }
+    case "viewport": {
+      const mobile = args.mobile ?? false;
+      if (typeof mobile !== "boolean") throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"mobile" must be true or false.');
+      return { what: "viewport", width: num("width"), mobile };
     }
     case "wait":
       return { what: "wait", ms: num("ms") };

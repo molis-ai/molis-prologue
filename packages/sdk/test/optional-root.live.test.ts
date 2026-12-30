@@ -545,6 +545,41 @@ describe("a run without rootRef: interface control", () => {
     } finally { await f.close(); }
   });
 
+  it.each(["handed back", "cancelled", "shut down"] as const)("a look that waits in a hook for the person: %s", async (ending) => {
+    let page: ReturnType<typeof createMemorySurface> | undefined, targetId = "";
+    const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "surface-observe", { target: targetId, kind: "dom" }) : say(response));
+    let closed = false;
+    try {
+      const session = await f.runtime.sessions.create({ pack });
+      page = createMemorySurface({ scope: "https://example.test", bytes: { dom: new TextEncoder().encode("before") } });
+      targetId = f.runtime.surfaces.attach(page, { owner: session.ref }).ref.id;
+      let handBack!: () => void, reached!: () => void, stopped = false;
+      const waiting = new Promise<void>(resolve => { reached = resolve; });
+      f.runtime.hooks.register({ id: "person-has-it", event: "tool-before", toolFilter: ["surface-observe"], timeoutMs: Infinity, handler: ({ signal }) => {
+        signal!.addEventListener("abort", () => { stopped = true; });
+        reached();
+        return new Promise(resolve => { handBack = () => resolve({ kind: "allow" }); });
+      } });
+      const { run } = await f.runtime.startAgentRun({ session, start: f.start(), agent: { idempotencyKey: ending, mode: "build", toolNames: [...SURFACE_TOOLS] } });
+      const seen = watch(run);
+      await waiting;
+      expect(page.looks()).toBe(0);
+      if (ending === "handed back") {
+        handBack();
+        expect((await seen.until("terminal")).type).toBe("completed");
+        expect(page.looks()).toBe(1);
+        expect(toolText(f.requests[1])).toContain("untrusted-page-content");
+      } else {
+        // Nobody answers the hook: only the stop ends the wait, and nothing was looked at.
+        if (ending === "cancelled") { await run.cancel(); expect((await seen.until("terminal")).type).toBe("cancelled"); }
+        else { closed = true; await f.close(); }
+        expect(stopped).toBe(true);
+        expect(page.looks()).toBe(0);
+        expect(f.requests).toHaveLength(1);
+      }
+    } finally { if (!closed) await f.close(); }
+  });
+
   it("applies the chosen lifetime, freezes the byte budget, and allows more than 4 MiB by default", async () => {
     const ui = { maxObservationBytes: 6 };
     const limited = await fixture((_body, response) => say(response), 81_234, undefined, ui);

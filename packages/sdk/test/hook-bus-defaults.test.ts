@@ -286,3 +286,36 @@ describe("缺省超时", () => {
     expect(done).toBe("deny");
   });
 });
+
+describe("门前钩子等着的时候这次调用停了", () => {
+  it("**立刻不再等**：抛 CANCELLED，处理器收到停止信号，后面的钩子不叫，迟到的回话没有去处", async () => {
+    const bus = createHookBus();
+    const stop = new AbortController();
+    let told = false;
+    let later = 0;
+    let answer!: (verdict: { kind: "allow" }) => void;
+    bus.register({ id: "waits-for-person", event: "tool-before", timeoutMs: Infinity, handler: ({ signal }) => {
+      signal!.addEventListener("abort", () => { told = true; });
+      return new Promise((resolve) => { answer = resolve; });
+    } });
+    bus.register({ id: "next", event: "tool-before", handler: () => { later += 1; return { kind: "allow" }; } });
+    const fired = bus.fire({ ...BEFORE, signal: stop.signal }, ALLOW);
+    await settle();
+    stop.abort(new Error("the person pressed stop"));
+    await expect(fired).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(told).toBe(true);
+    answer({ kind: "allow" });
+    await settle();
+    expect(later).toBe(0);
+  });
+
+  it("已经停了的不再叫任何一条；没停的照常等到回话", async () => {
+    const bus = createHookBus();
+    let called = 0;
+    bus.register({ id: "gate", event: "tool-before", handler: async () => { called += 1; await settle(); return { kind: "allow" }; } });
+    await expect(bus.fire({ ...BEFORE, signal: AbortSignal.abort() }, ALLOW)).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(called).toBe(0);
+    expect((await bus.fire({ ...BEFORE, signal: new AbortController().signal }, ALLOW)).outcome).toBe("allow");
+    expect(called).toBe(1);
+  });
+});

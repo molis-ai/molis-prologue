@@ -171,6 +171,7 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
         if (kind === "desktop" && scope === DESKTOP_NO_APP_SCOPE) throw createSurfaceRefusal("outside-target");
         return;
       case "wait":
+      case "viewport":
       case "upload":
       case "download":
         return;

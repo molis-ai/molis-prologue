@@ -1114,9 +1114,9 @@ const BLUEPRINTS: readonly Blueprint[] = [
     runsLong: true,
     description:
       "Do one typed thing to the page or window you just observed: click (pointer; clicks:2 double-clicks, " +
-      "button:right right-clicks; node is an accessibility-tree id and the point is read at injection), scroll, drag, hover, press keys, type, navigate a browser, wait, transfer " +
+      "button:right right-clicks; node is an accessibility-tree id and the point is read at injection), scroll, drag, hover, press keys, type, navigate a browser, set how wide the page is laid out (viewport), wait, transfer " +
       "a file, or on a desktop switch to an application (app) or choose a menu item (menu). Bound to that " +
-      "observation — if the page moved on or the desktop switched applications, nothing happens; observe " +
+      "observation — if the page moved on, its width changed or the desktop switched applications, nothing happens; observe " +
       "again. A desktop surface works inside one application at a time. Not a script: there is no way to " +
       "run arbitrary code on the page.",
     parameters: {
@@ -1126,7 +1126,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         do: {
           type: "string",
           description: "Which action.",
-          enum: ["pointer", "scroll", "drag", "hover", "key", "text", "navigate", "wait", "upload", "download", "app", "menu"],
+          enum: ["pointer", "scroll", "drag", "hover", "key", "text", "navigate", "viewport", "wait", "upload", "download", "app", "menu"],
         },
         x: { type: "number", description: "pointer, scroll, hover, drag start: x in the observed frame." },
         y: { type: "number", description: "pointer, scroll, hover, drag start: y in the observed frame." },
@@ -1154,6 +1154,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         text: { type: "string", description: "text: what to type." },
         url: { type: "string", description: "navigate: where to go (browser only)." },
+        width: {
+          type: "number",
+          description:
+            "viewport (browser only): how many points wide to lay the page out, e.g. 1280 for a desktop or 390 for a phone. " +
+            "Earlier observations stop counting.",
+        },
+        mobile: { type: "boolean", description: "viewport: lay it out the way a phone would. Defaults to false." },
         ms: { type: "number", description: "wait: how long." },
         path: {
           type: "string",

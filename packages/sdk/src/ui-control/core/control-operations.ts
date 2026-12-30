@@ -329,6 +329,8 @@ function snapshotUiAction(action: UiAction): UiAction {
       return Object.freeze({ what: "navigate", url: action.url });
     case "wait":
       return Object.freeze({ what: "wait", ms: action.ms });
+    case "viewport":
+      return Object.freeze({ what: "viewport", width: action.width, mobile: action.mobile });
     case "upload":
       return Object.freeze({
         what: "upload",
@@ -377,11 +379,11 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     observations.delete(observationRef.id);
     /*
      * **切过应用之后，之前的观察连提案都不给。** 那一眼看的是另一个应用的窗口，照着它算出
-     * 来的坐标落在现在这个应用的哪儿，谁都说不清。
+     * 来的坐标落在现在这个应用的哪儿，谁都说不清。换过页面宽度也一样。
      */
     throw createPrologueError(
       "UI_OBSERVATION_STALE",
-      "This surface switched applications after that observation; observe again before preparing an action.",
+      "This surface switched applications or changed its page width after that observation; observe again before preparing an action.",
     );
   }
   const safeAction = snapshotUiAction(action);
@@ -636,9 +638,9 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
       run: async (): Promise<void> => {
         assertCurrent(held.seen.target, held.seen.epoch);
         assertCall();
-        if (held.action.what === "app") {
+        if (held.action.what === "app" || held.action.what === "viewport") {
           /*
-           * **派出切应用就算切过。** 在叫驱动之前加：一次抛了错的切换也可能已经把前台换掉了，
+           * **派出切应用（或换宽度）就算换过。** 在叫驱动之前加：一次抛了错的切换也可能已经把前台换掉了，
            * 朝关着的方向错——之前的观察一律不作数，模型再看一眼就是了。
            */
           held.seen.target.epoch += 1;
