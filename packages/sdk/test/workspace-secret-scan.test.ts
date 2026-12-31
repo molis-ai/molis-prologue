@@ -147,6 +147,8 @@ describe("写前扫密钥：提案之前就停", () => {
       `STRIPE_RESTRICTED=rk_test_${"b2".repeat(12)}`,
       `const fixture = "sk-live-must-not-leak-0123456789";`,
       `label: sk-${"s".repeat(24)}`,
+      // 少一位、多一位、带大写、全是字母或全是数字，都不是 32 位的那种钥匙。
+      ...["a1".repeat(15) + "a", "a1".repeat(16) + "a", "A1".repeat(16), "s".repeat(32), "0".repeat(32)].map((rest) => `label: sk-${rest}`),
     ].join("\n");
     const plan = await mutator.preparePatch({ path: "fixtures.ts", nextText: `${allowed}\n` });
     expect(plan.path).toBe("fixtures.ts");
@@ -155,6 +157,7 @@ describe("写前扫密钥：提案之前就停", () => {
       ["stripe-key", `rk_live_${"b2".repeat(12)}`],
       ["openai-style-key", `sk-ant-api03-${"x".repeat(24)}`],
       ["openai-style-key", OPENAI],
+      ["sk-32-key", `DEEPSEEK_API_KEY=sk-${"a1f0".repeat(8)}`],
     ] as const) {
       const error = await failure(() => mutator.preparePatch({ path: "real.ts", nextText: `${line}\n` }));
       expect(error.code).toBe("WORKSPACE_SECRET_DETECTED");
@@ -225,6 +228,7 @@ describe("写前扫密钥：App 只能加模式，加不掉内置的", () => {
       "github-token",
       "slack-token",
       "openai-style-key",
+      "sk-32-key",
       "google-api-key",
       "stripe-key",
     ]);

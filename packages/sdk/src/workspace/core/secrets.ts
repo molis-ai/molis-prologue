@@ -29,6 +29,8 @@ export const HARD_SECRET_PATTERNS: readonly SecretPattern[] = Object.freeze([
     kind: "openai-style-key",
     pattern: /\bsk-(?:(?:proj|ant|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})\b/,
   },
+  // DeepSeek 一类的钥匙没有厂商前缀，但形状固定：`sk-` 后面正好 32 位小写字母和数字，两样都有。标签和占位写法不会刚好长这样。
+  { kind: "sk-32-key", pattern: /\bsk-(?=[a-z]*[0-9])(?=[0-9]*[a-z])[0-9a-z]{32}\b/ },
   { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/ },
   // 只认生产钥匙 `sk_live_` / `rk_live_`；`sk_test_` / `rk_test_` 是 Stripe 公开发给开发的测试钥匙。
   { kind: "stripe-key", pattern: /\b[sr]k_live_[0-9A-Za-z]{20,}\b/ },
