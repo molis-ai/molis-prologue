@@ -29,7 +29,7 @@ describe("one list of secret token shapes", () => {
   });
 
   it("whatever may not be written into a file is hidden as well", () => {
-    const every = [...Object.values(SAMPLES).flat(), `-----BEGIN RSA PRIVATE ${"KEY"}-----`, `${token("sk-", 20)}T3BlbkFJ${token("", 20)}`, token("sk-admin-", 30)];
+    const every = [...Object.values(SAMPLES).flat(), `-----BEGIN RSA PRIVATE ${"KEY"}-----`, `${token("sk-", 20)}T3BlbkFJ${token("", 20)}`, token("sk-admin-", 30), token("sk-", 32, "a1f")];
     for (const { kind, pattern } of HARD_SECRET_PATTERNS) {
       const blocked = every.filter(sample => pattern.test(sample));
       expect([kind, blocked.length > 0]).toEqual([kind, true]);

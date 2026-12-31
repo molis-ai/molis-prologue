@@ -1010,7 +1010,7 @@ describe("memory-content-gate", () => {
   // MEM-01: public Runtime and actual encrypted Node storage; no model or real Home.
   describe("Memory pre-serialization content gate", () => {
     it.each([
-      "-----BEGIN PRIVATE KEY-----", "AKIA" + "A".repeat(16), "ghp_" + "g".repeat(36),
+      "-----BEGIN PRIVATE KEY-----", "AKIA" + "A".repeat(16), "ghp_" + "g".repeat(36), "sk-" + "a1f0".repeat(8),
       "xoxb-" + "s".repeat(12), SECRET, "AIza" + "g".repeat(35), "sk_live_" + "s".repeat(20),
     ])("keeps each shared high-precision secret family blocked", async (text) => {
       const { runtime, root } = await ready();
