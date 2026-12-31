@@ -147,8 +147,10 @@ describe("写前扫密钥：提案之前就停", () => {
       `STRIPE_RESTRICTED=rk_test_${"b2".repeat(12)}`,
       `const fixture = "sk-live-must-not-leak-0123456789";`,
       `label: sk-${"s".repeat(24)}`,
-      // 少一位、多一位、带大写、全是字母或全是数字，都不是 32 位的那种钥匙。
+      // 少一位、多一位、带大写、全是字母或全是数字、前后还接着别的词，都不是 32 位的那种钥匙。
       ...["a1".repeat(15) + "a", "a1".repeat(16) + "a", "A1".repeat(16), "s".repeat(32), "0".repeat(32)].map((rest) => `label: sk-${rest}`),
+      ...["my-sk-", "my_sk-"].map((prefix) => `label: ${prefix}${"a1f0".repeat(8)}`),
+      `label: sk-${"a1f0".repeat(8)}-old`,
     ].join("\n");
     const plan = await mutator.preparePatch({ path: "fixtures.ts", nextText: `${allowed}\n` });
     expect(plan.path).toBe("fixtures.ts");
@@ -158,6 +160,8 @@ describe("写前扫密钥：提案之前就停", () => {
       ["openai-style-key", `sk-ant-api03-${"x".repeat(24)}`],
       ["openai-style-key", OPENAI],
       ["sk-32-key", `DEEPSEEK_API_KEY=sk-${"a1f0".repeat(8)}`],
+      ["sk-32-key", `密钥是sk-${"a1f0".repeat(8)}，别外传`],
+      ["sk-32-key", `curl "https://api.example/v1?key=sk-${"a1f0".repeat(8)}&n=1"`],
     ] as const) {
       const error = await failure(() => mutator.preparePatch({ path: "real.ts", nextText: `${line}\n` }));
       expect(error.code).toBe("WORKSPACE_SECRET_DETECTED");
