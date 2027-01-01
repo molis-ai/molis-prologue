@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use aes_gcm::aead::{Aead, KeyInit, OsRng, Payload};
-use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
+use aes_gcm::{AeadCore, Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use prologue_host_contract::{HostError, StorageBatchAction, StorageBatchItem};
@@ -354,6 +354,14 @@ fn write_in(
     .map_err(sqlite_error)
 }
 
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyAccess {
+    Normal,
+    Denied,
+    Requesting,
+}
+
 pub struct Storage {
     root: PathBuf,
     /// 钥匙串服务名：产品装配按受信任 App identifier 派生，测试按 `TEST_SERVICE` 或 App identifier 派生。
@@ -366,6 +374,53 @@ pub struct Storage {
     connection: RefCell<Option<Connection>>,
     /// 第一次加解密时从钥匙串取一次，之后只在本进程私有内存里。
     cipher: RefCell<Option<Aes256Gcm>>,
+    #[cfg(target_os = "macos")]
+    access: std::cell::Cell<KeyAccess>,
+}
+
+pub(crate) fn key_unavailable() -> HostError {
+    HostError::new(
+        "STORAGE_ENCRYPTION_UNAVAILABLE",
+        "The Host could not obtain a storage key, so nothing was written in the clear.",
+    )
+}
+
+fn decode_key(text: String) -> Result<Aes256Gcm, HostError> {
+    let text = Zeroizing::new(text);
+    let key = Zeroizing::new(
+        BASE64
+            .decode(text.as_str())
+            .map_err(|_| key_unavailable())?,
+    );
+    Aes256Gcm::new_from_slice(&key).map_err(|_| key_unavailable())
+}
+
+/// No database or store mutex is held across the OS prompt. Only an earlier
+/// refusal on this Host's existing key can arm this path. Never mint here.
+#[cfg(target_os = "macos")]
+pub(crate) fn request_access(
+    host: &std::sync::Mutex<Storage>,
+    read: impl FnOnce(&str, &str) -> Result<String, keyring::Error>,
+) -> Result<(), HostError> {
+    let lock = || host.lock().map_err(|_| key_unavailable());
+    let (service, key_id) = {
+        let store = lock()?;
+        if store.cipher.borrow().is_some() {
+            return Ok(());
+        }
+        if !store.access_required() {
+            return Err(key_unavailable());
+        }
+        store.access.set(KeyAccess::Requesting);
+        (store.service.clone(), store.key_id.clone())
+    };
+    let result = read(&service, &key_id);
+    let store = lock()?;
+    store.access.set(KeyAccess::Denied);
+    let cipher = decode_key(result.map_err(|error| store.key_error(error))?)?;
+    *store.cipher.borrow_mut() = Some(cipher);
+    store.access.set(KeyAccess::Normal);
+    Ok(())
 }
 
 impl Storage {
@@ -406,6 +461,8 @@ impl Storage {
             lock_base: std::env::temp_dir(),
             connection: RefCell::new(None),
             cipher: RefCell::new(None),
+            #[cfg(target_os = "macos")]
+            access: std::cell::Cell::new(KeyAccess::Normal),
         }
     }
 
@@ -427,54 +484,71 @@ impl Storage {
         self.cipher.borrow_mut().take();
     }
 
-    /// 密钥只从钥匙串来，一个进程只取一次。钥匙串开不出来就抛
-    /// `STORAGE_ENCRYPTION_UNAVAILABLE`——不写明文。所有临时密钥串与字节缓冲区均经 `Zeroizing` 清零（`HS-14`）。
+    #[cfg(target_os = "macos")]
+    pub(crate) fn access_required(&self) -> bool {
+        self.access.get() == KeyAccess::Denied
+    }
+
+    fn key_error(&self, error: keyring::Error) -> HostError {
+        #[cfg(target_os = "macos")]
+        if crate::keychain::access_denied(&error) {
+            self.access.set(KeyAccess::Denied);
+            return key_unavailable().with_detail(prologue_host_contract::HostErrorDetail {
+                storage_key_access_denied: true,
+                ..Default::default()
+            });
+        }
+        if let keyring::Error::BadEncoding(mut bytes) = error {
+            bytes.zeroize();
+        }
+        key_unavailable()
+    }
+
+    fn load_cipher(&self) -> Result<Aes256Gcm, HostError> {
+        #[cfg(target_os = "macos")]
+        if self.access.get() == KeyAccess::Requesting {
+            return Err(key_unavailable());
+        }
+        let entry = crate::keychain::Entry::new(&self.service, &self.key_id)
+            .map_err(|_| key_unavailable())?;
+        match entry.get_password() {
+            Ok(text) => return decode_key(text),
+            Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(self.key_error(error)),
+        }
+        // Losing access to a known key must never switch this store to a new key.
+        #[cfg(target_os = "macos")]
+        if self.access_required() {
+            return Err(key_unavailable());
+        }
+        // Two processes must not mint and overwrite each other's key.
+        let _minting = KeyMintLock::acquire(&self.lock_base, &self.key_id)?;
+        match entry.get_password() {
+            Ok(text) => decode_key(text),
+            Err(keyring::Error::NoEntry) => {
+                let mut minted = Aes256Gcm::generate_key(OsRng);
+                let cipher = Aes256Gcm::new(&minted);
+                let encoded = Zeroizing::new(BASE64.encode(minted.as_slice()));
+                minted.as_mut_slice().zeroize();
+                entry
+                    .set_password(&encoded)
+                    .map_err(|_| key_unavailable())?;
+                Ok(cipher)
+            }
+            Err(error) => Err(self.key_error(error)),
+        }
+    }
+
+    /// The storage key never crosses IPC. A failed read is retriable, never cached as a key.
     fn with_cipher<T>(&self, work: impl FnOnce(&Aes256Gcm) -> T) -> Result<T, HostError> {
-        let unavailable = || {
-            HostError::new(
-                "STORAGE_ENCRYPTION_UNAVAILABLE",
-                "The Host could not obtain a storage key, so nothing was written in the clear.",
-            )
-        };
         let mut held = self.cipher.borrow_mut();
         if held.is_none() {
-            let entry =
-                keyring::Entry::new(&self.service, &self.key_id).map_err(|_| unavailable())?;
-            let raw = match entry.get_password() {
-                Ok(text) => {
-                    let text = Zeroizing::new(text);
-                    Zeroizing::new(BASE64.decode(text.as_str()).map_err(|_| unavailable())?)
-                }
-                Err(keyring::Error::NoEntry) => {
-                    // Two processes must not both mint and overwrite each other's key: hold an OS lock
-                    // (released if the process dies) and look again before minting.
-                    let _minting = KeyMintLock::acquire(&self.lock_base, &self.key_id)?;
-                    match entry.get_password() {
-                        Ok(text) => {
-                            let text = Zeroizing::new(text);
-                            Zeroizing::new(BASE64.decode(text.as_str()).map_err(|_| unavailable())?)
-                        }
-                        Err(keyring::Error::NoEntry) => {
-                            let mut minted = Aes256Gcm::generate_key(OsRng);
-                            let key_bytes = Zeroizing::new(minted.as_slice().to_vec());
-                            minted.as_mut_slice().zeroize();
-                            let encoded = Zeroizing::new(BASE64.encode(key_bytes.as_slice()));
-                            entry
-                                .set_password(encoded.as_str())
-                                .map_err(|_| unavailable())?;
-                            key_bytes
-                        }
-                        Err(_) => return Err(unavailable()),
-                    }
-                }
-                Err(_) => return Err(unavailable()),
-            };
-            if raw.len() != 32 {
-                return Err(unavailable());
-            }
-            *held = Some(Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&raw)));
+            let cipher = self.load_cipher()?;
+            #[cfg(target_os = "macos")]
+            self.access.set(KeyAccess::Normal);
+            *held = Some(cipher);
         }
-        Ok(work(held.as_ref().ok_or_else(unavailable)?))
+        Ok(work(held.as_ref().ok_or_else(key_unavailable)?))
     }
 
     /// The one long-lived connection: WAL, full sync, secure delete, bounded lock wait.
@@ -975,5 +1049,95 @@ impl KeyMintLock {
             )
         })?;
         Ok(dir)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod access_tests {
+    use super::*;
+    use security_framework::base::Error;
+    use std::sync::Mutex;
+
+    fn denied(code: i32) -> keyring::Error {
+        keyring::Error::PlatformFailure(Box::new(Error::from_code(code)))
+    }
+
+    #[test]
+    fn storage_access_cancellation_and_recovery_keep_the_same_encrypted_record() {
+        let root = tempfile::tempdir().unwrap();
+        let app = format!("test.{}", uuid::Uuid::new_v4());
+        let open = || Storage::for_test_app(root.path().to_owned(), &app);
+        struct Cleanup(Storage);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                self.0.forget_key();
+            }
+        }
+        let _cleanup = Cleanup(open());
+        let write = |store: &Storage, version, bytes: &[u8]| {
+            store
+                .commit(
+                    "notes",
+                    "one",
+                    version,
+                    serde_json::json!({}),
+                    Some(bytes.to_vec()),
+                )
+                .unwrap()
+        };
+        write(&open(), 0, b"first");
+        let host = Mutex::new(open());
+        let never = |_: &str, _: &str| -> Result<String, keyring::Error> {
+            panic!("unexpected authorization")
+        };
+        assert!(request_access(&host, never).is_err());
+        {
+            let store = host.lock().unwrap();
+            let outage = store.key_error(denied(-25291));
+            assert!(!outage.detail().storage_key_access_denied);
+        }
+        assert!(request_access(&host, never).is_err());
+        let issue = host.lock().unwrap().key_error(denied(-25308));
+        assert!(issue.detail().storage_key_access_denied);
+        assert!(!issue.detail().body_rejected);
+        let cancelled = request_access(&host, |_, _| Err(denied(-128))).unwrap_err();
+        assert!(cancelled.detail().storage_key_access_denied);
+        assert!(request_access(&host, |_, _| Ok("invalid".into())).is_err());
+        assert!(host.lock().unwrap().cipher.borrow().is_none());
+        request_access(&host, |service, id| {
+            // A prompt must not hold the storage mutex, block metadata, or take input from JS.
+            assert!(request_access(&host, never).is_err());
+            let store = host.try_lock().unwrap();
+            assert_eq!(store.get("notes", "one").unwrap().unwrap().version, 1);
+            assert_eq!(service, scoped_service(TEST_SERVICE, &app));
+            assert_eq!(id, scoped_key_id(&app));
+            keyring::Entry::new(service, id)?.get_password()
+        })
+        .unwrap();
+        request_access(&host, never).unwrap();
+        let store = host.into_inner().unwrap();
+        assert_eq!(store.read_secure("notes", "one").unwrap(), b"first");
+        write(&store, 1, b"second");
+        drop(store);
+        assert_eq!(open().read_secure("notes", "one").unwrap(), b"second");
+    }
+
+    #[test]
+    fn storage_access_never_mints_a_missing_key_after_denial() {
+        let root = tempfile::tempdir().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let store = Storage::with_key_id(root.path().to_owned(), id.clone());
+        store.key_error(denied(-25293));
+        let host = Mutex::new(store);
+        assert!(request_access(&host, |_, _| Err(keyring::Error::NoEntry)).is_err());
+        let store = host.lock().unwrap();
+        assert!(
+            store
+                .commit("notes", "a", 0, serde_json::json!({}), Some(vec![1]))
+                .is_err()
+        );
+        assert!(store.get("notes", "a").unwrap().is_none());
+        let item = keyring::Entry::new(TEST_SERVICE, &id).unwrap();
+        assert!(matches!(item.get_password(), Err(keyring::Error::NoEntry)));
     }
 }

@@ -82,3 +82,9 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 原生配置 `network.commandHosts` 只收主机或主机和端口。调用 `set_command_hosts(app, root_ref, hosts)` 在本机替换特定授权目录的名单，空名单拒绝。已运行的授权不扩张。用 `network.allowedPrivateHosts` 额外授权内网主机或特定回环端口。Rust 端不接收模型提供的名单。Linux 使用时，随应用将本 crate 的 `prologue-connect-relay` 安装在主程序同目录。只有申请联网才需要它。
 
 原生网络选项与 Node 对齐。`network.proxy` 含 `url` 与可选 `noProxy`，只接 HTTP 代理。`network.extraCaFile` 为 PEM 根证书文件。未指定时读取进程的代理与证书环境变量。系统代理不接回环或带认证的明文请求。错误的显式设置会在装配时拒绝。握手仅提供来源分类。TLS 使用原始主机名，代理连接目标用已核准的数字地址。命令仅获得自己的回环代理地址。
+
+### macOS 存储密钥恢复
+
+应用选择静默钥匙串访问时，已有记录密钥被拒会产生 `STORAGE_ENCRYPTION_UNAVAILABLE`，SDK 提供 `reason: "storage-key-access-denied"`。仅在用户主动要求授权后，从原生工作线程调用 `prologue_host_tauri::request_storage_access(&app_handle)`。它只为本应用此前被拒的记录密钥执行一次系统读取，不创建、替换或导出密钥，不重放业务动作。获得访问后可在原 Host 继续使用。系统拒绝或取消时保留原数据。正文认证失败的 `bodyRejected` 不走授权恢复。
+
+文件钥匙串交互标志是进程级的。确认期间 Host 隔离并发的钥匙串操作，返回时恢复先前模式。集成方应避免同期在 Host 之外访问文件钥匙串。

@@ -133,6 +133,7 @@ impl Keychain {
 mod command_network;
 mod credential;
 mod dispatch;
+mod keychain;
 mod model_answer;
 mod network_calls;
 mod network_guard;
@@ -654,6 +655,27 @@ fn network_allow(
         named_lan: false,
     };
     Ok(())
+}
+
+/// Whether this Host has seen a storage-key denial. Never contacts the keychain.
+#[cfg(target_os = "macos")]
+pub fn storage_access_required<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<HostState>().is_some_and(|state| {
+        state
+            .store
+            .lock()
+            .is_ok_and(|store| store.access_required())
+    })
+}
+
+/// Explicit native user action only. This is deliberately not a plugin IPC command.
+/// A successful read reuses the same Host and never exports the storage key.
+#[cfg(target_os = "macos")]
+pub fn request_storage_access<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), HostError> {
+    let state = app
+        .try_state::<HostState>()
+        .ok_or_else(storage::key_unavailable)?;
+    storage::request_access(&state.store, keychain::read_with_consent)
 }
 
 fn with_store<T>(

@@ -133,7 +133,7 @@ pub(crate) fn credential_list(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| index_error())?;
     Ok(read_indexed(ids, |id| {
-        keyring::Entry::new(service, id)?.get_password()
+        crate::keychain::Entry::new(service, id)?.get_password()
     }))
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn credential_write(
     let key = std::str::from_utf8(&secret)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
     let id = format!("cred-{}", Uuid::new_v4());
-    let entry = keyring::Entry::new(service, &id)
+    let entry = crate::keychain::Entry::new(service, &id)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
 
     /*
@@ -292,7 +292,7 @@ pub(crate) fn read_secret_with_label(
     service: &str,
     id: &str,
 ) -> Result<(String, Zeroizing<String>), HostError> {
-    let entry = keyring::Entry::new(service, id)
+    let entry = crate::keychain::Entry::new(service, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
     let stored = Zeroizing::new(
         entry
@@ -315,7 +315,7 @@ pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, 
 ///   不同——`missing` 该让用户重填，`unavailable` 不该。
 /// - 条目不在，或在但不是当前格式（出网也读不出它）：`missing`，版本 0。
 pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
-    let Ok(entry) = keyring::Entry::new(service, id) else {
+    let Ok(entry) = crate::keychain::Entry::new(service, id) else {
         return ("unavailable", 0);
     };
     match entry.get_password() {
@@ -353,7 +353,7 @@ pub(crate) fn credential_replace(
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
-    let entry = keyring::Entry::new(service, &credential_ref.id)
+    let entry = crate::keychain::Entry::new(service, &credential_ref.id)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
     let stored = Zeroizing::new(
         entry
@@ -425,7 +425,7 @@ pub(crate) fn credential_delete(
     let _serial = lock
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
-    let entry = keyring::Entry::new(service, &credential_ref.id)
+    let entry = crate::keychain::Entry::new(service, &credential_ref.id)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
     match entry.delete_credential() {
         // 本来就没有也算毁了——目标状态是「材料不在」，那已经成立。
