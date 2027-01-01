@@ -38,3 +38,7 @@
 创建或收获的写入不明时，读取 STORAGE_RECONCILE_REQUIRED 的 subject。重开后在原应用范围按该产物引用核对，不能根据标题匹配或直接重发。
 
 重启时逐条隔离不可读记录并在 Runtime 留下脱敏诊断。局部读取不授权清除、覆盖或自动重放。
+
+## 可选的图稿格式
+
+`@prologue/sdk/illustration` 只生成内存中的作品内容。单独导入才加载画笔。入口为 `api/illustration.ts`，实现位于 `core/illustration/`。不自动登记作品、改写文档、发送请求或执行脚本。技法摘要、详细说明和检查工具供应用按需提供。模型交付完整稿，应用选择接受时机。具体边界见[绘图约定](../../../../specs/illustration/spec.md)。

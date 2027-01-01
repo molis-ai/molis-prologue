@@ -173,7 +173,7 @@ describe("终态分包", () => {
 
     // 传递扫描 WebView 侧入口（index.ts / experimental.ts / native.ts / tauri.ts）全部本地依赖闭包，确保不引入任何 node:* 内置模块。
     const visited = new Set<string>();
-    const queue = ["index.ts", "experimental.ts", "native.ts", "tauri.ts"].map((file) => join(SRC, file));
+    const queue = ["index.ts", "experimental.ts", "native.ts", "tauri.ts", "artifact/api/illustration.ts"].map((file) => join(SRC, file));
     const nodeBuiltins: string[] = [];
     while (queue.length > 0) {
       const current = queue.pop()!;

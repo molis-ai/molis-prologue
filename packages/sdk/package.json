@@ -26,6 +26,10 @@
       "types": "./dist/tauri.d.ts",
       "default": "./dist/tauri.js"
     },
+    "./illustration": {
+      "types": "./dist/artifact/api/illustration.d.ts",
+      "default": "./dist/artifact/api/illustration.js"
+    },
     "./testing": {
       "types": "./dist/testing/api/index.d.ts",
       "default": "./dist/testing/api/index.js"

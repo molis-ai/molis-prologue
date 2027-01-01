@@ -102,3 +102,19 @@ SDK 不再对摘要设内置字数顶（已移除 `MAX_COMPACTION_SUMMARY_BYTES`
 `CompactionModelRun` 的取消与用量按终态收尾，不按秒数猜。使用 `runtime.sessions` 无附加要求；外部实现应在发完用量后发终态，确认已封口且不会再发终态时提供只读 `sealed`，取消完成为 `true` 才按封口处理；取消失败不得提交部分摘要。
 
 `createSameModelCompactor` 的冷请求没有独立默认字数、块数或尝试次数。可选 `maxInputChars` 按系统文字、换行和用户材料合计 UTF-16 码元；Agent 同时交入真实窗口计量，复用前缀仍由父请求核账。超出预算或 Provider 报明确窗口溢出时按完整码点逐段送入，保留来源和前次工作快照，已成功部分不因后续溢出重跑；连分隔符、前次快照和一个码点也放不下时保留原文并报告失败。分块可能发生多次收费调用，每次均服从调用方的预算与取消。
+
+### 按需绘制插图
+
+从 `@prologue/sdk/illustration` 导入。发现阶段只提供 `illustrationSkill.name` 和 `summary`，模型选择后才提供 `body`。用 `illustrationGuide` 说明这次宿主可用格式。若需要预检，将 `illustrationTool` 声明交给已有工具目录，在获准的轮次用 `checkIllustration(input)` 取得诊断。修改时重交完整稿。工具回执本身不展示图，也不证明图文相符。
+
+```ts
+import { decodeVisual, restoreValues } from '@prologue/sdk/illustration'
+
+const figure = decodeVisual(completeBlock, 'motion')
+if (figure) {
+  const state = restoreValues(figure, savedValues)
+  // 应用显示静态 SVG 或声明式图形，管理状态的归属和保存时机。
+}
+```
+
+只接受最终答复中独立且完整的图稿块。未提供格式或稿件损坏时返回 undefined，保留正文即可。传 `svg` 只接收静态图，传 `motion` 还可接收无脚本动画。只有提供隔离运行环境才能启用 `web`。该值允许返回未经信任的 HTML 源码，不能在应用页面中执行。SVG 用图片方式展示。

@@ -35,10 +35,11 @@ const graph = (entry) => {
   walk(join(DIST, entry));
   return seen;
 };
-for (const entry of ['index.js', 'experimental.js', 'native.js', 'tauri.js']) {
+for (const entry of ['index.js', 'experimental.js', 'native.js', 'tauri.js', 'artifact/api/illustration.js']) {
   const offenders = [...graph(entry)].filter(file => importsOf(file).some(specifier => specifier.startsWith('node:')));
   if (offenders.length) fail(`${entry} pulls node: builtins via ${offenders.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
 }
+if ([...graph('index.js')].some(file => file.includes('/artifact/core/illustration/'))) fail('Runtime loads the optional drawing kit');
 if (!existsSync(join(DIST, 'node.js'))) fail('dist/node.js is missing');
 const files = (dir) => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
 const orphaned = files(DIST).map(file => relative(DIST, file)).filter(file =>
@@ -47,14 +48,19 @@ if (orphaned.length) fail('dist contains files with no corresponding source: ' +
 const backToSrc = files(DIST).filter(file => file.endsWith('.js') && readFileSync(file, 'utf8').includes('../src/'));
 if (backToSrc.length) fail(`dist points back into the source tree: ${backToSrc.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
 
-// 三、按包名解析：六个公开子路径都落在 dist，内部路径被 `exports` 封死；装好的包真能起 Runtime。
+// 三、按包名解析：所有公开入口都落在 dist，内部路径被 `exports` 封死；装好的包真能起 Runtime。
 const BY_NAME = `
 import assert from 'node:assert/strict';
 import { createRuntime } from '@prologue/sdk';
+import { decodeVisual, illustrationSkill, staticImage } from '@prologue/sdk/illustration';
+const draft = illustrationSkill.body.match(/<<<VISUAL>>>[\\s\\S]*?<<<END_VISUAL>>>/)[0];
+const drawing = decodeVisual(draft, 'svg');
+assert.equal(drawing.kind, 'svg');
+assert.ok(staticImage(drawing.source) && drawing.source.includes('小舟'));
 import { createNodeHost } from '@prologue/sdk/node';
 import { createNativeModelHost } from '@prologue/sdk/native';
 import { createMemoryHost } from '@prologue/sdk/testing';
-for (const spec of ['@prologue/sdk', '@prologue/sdk/experimental', '@prologue/sdk/node', '@prologue/sdk/native', '@prologue/sdk/tauri', '@prologue/sdk/testing']) {
+for (const spec of ['@prologue/sdk', '@prologue/sdk/experimental', '@prologue/sdk/node', '@prologue/sdk/native', '@prologue/sdk/tauri', '@prologue/sdk/illustration', '@prologue/sdk/testing']) {
   assert.ok(import.meta.resolve(spec).includes('/dist/'), spec + ' must resolve into dist');
 }
 for (const spec of ['@prologue/sdk/dist/composition/core/runtime.js', '@prologue/sdk/src/index.js', '@prologue/sdk/package.json']) {

@@ -1224,6 +1224,27 @@ HostCapabilityManifest
 ModelAuthScheme
 PrologueHost
 
+[artifact/api/illustration.d.ts]
+at
+checkIllustration
+decodeVisual
+illustrationGuide
+illustrationSkill
+illustrationTool
+Mark
+motion
+Motion
+Parameter
+restoreValues
+staticImage
+Track
+validValues
+Values
+Visual
+visualEnd
+VisualKind
+visualStart
+
 [testing/api/index.d.ts]
 createMemoryHost
 createMemorySurface
@@ -2812,6 +2833,166 @@ export interface ArtifactType {
     readonly name: string;
     readonly revertible: boolean;
 }
+
+artifact/core/illustration/block.d.ts :: checkIllustration
+export declare function checkIllustration(input: unknown): {
+    readonly status: "valid";
+    readonly issue?: never;
+} | {
+    readonly status: "invalid";
+    readonly issue: string;
+};
+
+artifact/core/illustration/block.d.ts :: decodeVisual
+export declare function decodeVisual(block: string, offer?: VisualKind, drawingOnly?: boolean): Visual | undefined;
+
+artifact/core/illustration/block.d.ts :: illustrationTool
+illustrationTool: {
+    readonly name: "check_illustration";
+    readonly description: "可选。检查一份静态插画草稿能否绘制。draft 是含首尾标记的完整 illustration 块。只反馈格式、几何和排版问题，不判断内容。检查不会展示草稿。交付时在最终答复附完整定稿。";
+    readonly parameters: {
+        readonly type: "object";
+        readonly properties: {
+            readonly draft: {
+                readonly type: "string";
+            };
+        };
+        readonly required: readonly [
+            "draft"
+        ];
+        readonly additionalProperties: false;
+    };
+}
+
+artifact/core/illustration/block.d.ts :: visualEnd
+visualEnd = "<<<END_VISUAL>>>"
+
+artifact/core/illustration/block.d.ts :: visualStart
+visualStart = "<<<VISUAL>>>"
+
+artifact/core/illustration/lesson.d.ts :: illustrationGuide
+export declare function illustrationGuide(kind: VisualKind, options?: {
+    skillHint?: string;
+    webHost?: string;
+}): string;
+
+artifact/core/illustration/lesson.d.ts :: illustrationSkill
+illustrationSkill: {
+    readonly name: string;
+    readonly summary: string;
+    readonly body: string;
+}
+
+artifact/core/illustration/motion.d.ts :: at
+export declare function at(v: Track, frame: number, count: number): number;
+
+artifact/core/illustration/motion.d.ts :: Mark
+export type Mark = {
+    type: Shape;
+    x?: Track;
+    y?: Track;
+    x2?: Track;
+    y2?: Track;
+    width?: Track;
+    height?: Track;
+    r?: Track;
+    d?: string;
+    text?: string | string[];
+    size?: number;
+    weight?: number;
+    anchor?: "start" | "middle" | "end";
+    fill?: string;
+    stroke?: string;
+    thickness?: number;
+    dashed?: boolean;
+    draw?: Track;
+    opacity?: Track;
+};
+
+artifact/core/illustration/motion.d.ts :: motion
+export declare function motion(source: string, parameters: Parameter[]): {
+    scene: Motion;
+    param: {
+        key: string;
+        label: string;
+        type: "option";
+        options: string[];
+        initial: string;
+    } | {
+        key: string;
+        label: string;
+        type: "number";
+        min: number;
+        max: number;
+        unit?: string;
+        initial: number;
+    };
+    count: number;
+} | undefined;
+
+artifact/core/illustration/motion.d.ts :: Motion
+export type Motion = {
+    width: number;
+    height: number;
+    items: Mark[];
+    notes?: string[];
+};
+
+artifact/core/illustration/motion.d.ts :: Shape
+type Shape = "line" | "circle" | "rect" | "path" | "text";
+
+artifact/core/illustration/motion.d.ts :: Track
+export type Track = number | number[];
+
+artifact/core/illustration/types.d.ts :: Parameter
+export type Parameter = {
+    key: string;
+    label: string;
+    type: "option";
+    options: string[];
+    initial: string;
+} | {
+    key: string;
+    label: string;
+    type: "number";
+    min: number;
+    max: number;
+    unit?: string;
+    initial: number;
+} | {
+    key: string;
+    label: string;
+    type: "boolean";
+    initial: boolean;
+};
+
+artifact/core/illustration/types.d.ts :: Values
+export type Values = Record<string, number | boolean | string>;
+
+artifact/core/illustration/types.d.ts :: Visual
+export type Visual = {
+    values?: Values;
+    v: 1;
+    kind: VisualKind;
+    after?: string;
+    alt: string;
+    refs: [
+    ];
+    parameters: Parameter[];
+    source: string;
+};
+
+artifact/core/illustration/types.d.ts :: VisualKind
+export type VisualKind = "svg" | "motion" | "web";
+
+artifact/core/illustration/visual.d.ts :: restoreValues
+export declare function restoreValues(visual: Visual, snapshot: unknown): Values;
+
+artifact/core/illustration/visual.d.ts :: staticImage
+export declare function staticImage(svg: string): boolean;
+
+artifact/core/illustration/visual.d.ts :: validValues
+export declare function validValues(visual: Visual, values: unknown): values is Values;
 
 character/core/profile.d.ts :: BindingChecks
 export interface BindingChecks {
