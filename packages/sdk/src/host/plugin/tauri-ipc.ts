@@ -50,6 +50,9 @@ export function hostError(raw: unknown): PrologueError {
   if (base.code === "STORAGE_ENCRYPTION_UNAVAILABLE" && typeof raw === "object" && raw !== null &&
       "bodyRejected" in raw && raw.bodyRejected === true)
     return createPrologueError(base.code, base.safeMessage, { bodyRejected: true });
+  if (base.code === "STORAGE_ENCRYPTION_UNAVAILABLE" && typeof raw === "object" && raw !== null &&
+      "storageKeyAccessDenied" in raw && raw.storageKeyAccessDenied === true)
+    return createPrologueError(base.code, base.safeMessage, { reason: "storage-key-access-denied" });
   if (base === raw || typeof raw !== "object" || raw === null || !NETWORK_ERROR_CODES.has(base.code)) return base;
   const held = raw as { status?: unknown; providerReason?: unknown; retryable?: unknown };
   const detail = {

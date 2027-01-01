@@ -92,6 +92,25 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     },
   });
 
+  it("区分存储密钥授权、正文校验与普通存储错误，只传递约定的原因", async () => {
+    const host = createTauriHost();
+    const denied = { code: "STORAGE_ENCRYPTION_UNAVAILABLE", message: "Unavailable", storageKeyAccessDenied: true };
+    const read = () => host.storage.readSecure({ kind: "notes", id: "a" });
+    invoke.mockRejectedValueOnce(denied);
+    const issue = await failure(read);
+    expect(issue.code).toBe(denied.code);
+    expect(issue.reason).toBe("storage-key-access-denied");
+    expect(issue.bodyRejected).toBeUndefined();
+    invoke.mockRejectedValueOnce({ ...denied, bodyRejected: true });
+    const rejected = await failure(read);
+    expect(rejected.bodyRejected).toBe(true);
+    expect(rejected.reason).toBeUndefined();
+    invoke.mockRejectedValueOnce({ ...denied, code: "STORAGE_UNAVAILABLE" });
+    expect((await failure(read)).reason).toBeUndefined();
+    invoke.mockRejectedValueOnce({ ...denied, storageKeyAccessDenied: "yes", reason: "arbitrary" });
+    expect((await failure(read)).reason).toBeUndefined();
+  });
+
   it("凭据列表保留不可访问的引用和两侧可用项，下次读取重新核实", async () => {
     const ref = (id: string) => ({ kind: "credential", id, revision: 1 });
     const first = { ref: ref("a"), label: "first", state: "ready", version: 2 };

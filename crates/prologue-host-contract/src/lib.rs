@@ -401,6 +401,8 @@ pub struct ModelNetworkResponseInfo {
 pub struct HostErrorDetail {
     /// The Host obtained a key but could not authenticate this encrypted body.
     pub body_rejected: bool,
+    /// Existing storage key needs user authorization. Never report this for a rejected body.
+    pub storage_key_access_denied: bool,
     /// 对方回的 HTTP 状态码（400–599）。
     pub status: Option<u16>,
     /// 在本机归好类的闭集标签。
@@ -470,6 +472,8 @@ impl serde::Serialize for HostError {
             retryable: bool,
             #[serde(skip_serializing_if = "std::ops::Not::not")]
             body_rejected: bool,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            storage_key_access_denied: bool,
         }
         match self {
             Self::Failed {
@@ -483,6 +487,9 @@ impl serde::Serialize for HostError {
                 provider_reason: detail.provider_reason,
                 retryable: detail.retryable,
                 body_rejected: *code == "STORAGE_ENCRYPTION_UNAVAILABLE" && detail.body_rejected,
+                storage_key_access_denied: *code == "STORAGE_ENCRYPTION_UNAVAILABLE"
+                    && !detail.body_rejected
+                    && detail.storage_key_access_denied,
             }
             .serialize(serializer),
         }
@@ -519,6 +526,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rejected["bodyRejected"], true);
+        let denied = serde_json::to_value(
+            HostError::new("STORAGE_ENCRYPTION_UNAVAILABLE", "unavailable").with_detail(
+                HostErrorDetail {
+                    storage_key_access_denied: true,
+                    ..Default::default()
+                },
+            ),
+        )
+        .unwrap();
+        assert_eq!(denied["storageKeyAccessDenied"], true);
+        assert!(denied.get("bodyRejected").is_none());
+        assert!(rejected.get("storageKeyAccessDenied").is_none());
         assert!(detailed.get("bodyRejected").is_none());
         assert_eq!(detailed["status"], 400);
         assert_eq!(detailed["providerReason"], "context-overflow");

@@ -240,7 +240,7 @@ StorageCommitInput.batchAction 在批量事务内执行，单条 commit 指定�
 
 Node 对字节完全相同的已认证封套复用密文的二进制表示。每次仍按当前密钥和地址执行 AES-GCM。返回给读取方的字节没有共享切片，逐条清零；中途失败由 Host 清零先前结果。缓存大小由调用方设置，零关闭。
 
-存储正文无法认证时仍返回 STORAGE_ENCRYPTION_UNAVAILABLE。Node 与原生 Host 只有在取得密钥且正文自身未能解码或通过认证时才附 bodyRejected。缺此标记的密钥故障不得用来判定记录损坏。整类均未能认证时也须先检查本机密钥。
+存储正文无法认证时仍返回 STORAGE_ENCRYPTION_UNAVAILABLE。Node 与原生 Host 只有在取得密钥且正文自身未能解码或通过认证时才附 bodyRejected。缺此标记的密钥故障不得用来判定记录损坏。macOS 读取本应用的存储密钥需要授权时，Tauri 适配器在同一错误码上提供 `reason: "storage-key-access-denied"`。仅经用户主动操作可请求原生宿主重新授权，普通重试保持静默。整类均未能认证时也须先检查本机密钥。
 
 ### 凭据列表
 
