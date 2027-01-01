@@ -70,6 +70,36 @@ describe("portable illustration", () => {
       expect(decodeVisual(bad, "web")).toBeUndefined();
     }
   });
+  it("allows a plain plate caption only on static drafts without searching arbitrary input", () => {
+    const plate = draft(disk);
+    const prefix = (raw: string, line: string) => raw.replace("<<<VISUAL>>>", "<<<VISUAL>>>\n" + line);
+    const withCaption = prefix(plate, "一只齿轮。");
+    expect(decodeVisual(withCaption, "svg")).toEqual(decodeVisual(plate, "svg"));
+    expect(checkIllustration({ draft: withCaption })).toEqual({ status: "valid" });
+    const html = block({ kind: "web", refs: [], parameters: [] }, "<script>stop()</script>");
+    for (const input of [
+      prefix(plate, "<script/>"),
+      prefix(plate, "bad {json}"),
+      prefix(plate, "a".repeat(301)),
+      prefix(withCaption, "前言"),
+      prefix(html, "一只齿轮。"),
+      prefix(svg('<circle r="4"/>'), "一只齿轮。"),
+    ]) {
+      expect(decodeVisual(input, "web")).toBeUndefined();
+      expect(checkIllustration({ draft: input }).status).toBe("invalid");
+    }
+  });
+
+  it("a named point on a part preserves the explicit location without a second label", () => {
+    const input = draft(disk + "\nlabel 100 90 齿轮\nlabel 240 90 终点\nroute #112233 齿轮 终点");
+    expect(decodeVisual(input, "svg")?.source).toContain("M100 90L240 90");
+    const distinct = input.replace("label 100 90", "label 301 90");
+    expect(checkIllustration({ draft: distinct })).toEqual({
+      status: "invalid",
+      issue: "Ambiguous route anchor",
+    });
+  });
+
   it("legacy shortcuts expand before validation, never persisted as executable content", () => {
     for (const [name, motif] of motifs) {
       const input = svg('<stamp name="' + name + '" x="12" y="8" width="60"/>');

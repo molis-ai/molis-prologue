@@ -19,13 +19,17 @@ function parse(block: string, offer: VisualKind, drawingOnly: boolean) {
     lines.some((line) => [visualStart, visualEnd].includes(line.trim()))
   )
     return;
-  const header = lines.shift()!;
+  // A caption on its own line is harmless for an illustrated plate. Never
+  // search through prose for a payload or recover any executable format.
+  const first = lines.shift()!.trim();
+  const caption = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P} \u3000]{0,299}$/u.test(first) && !/[{}`\\]/.test(first);
+  const header = caption ? lines.shift()! : first;
   if (new TextEncoder().encode(header).byteLength > 3072) return;
   const meta: unknown = JSON.parse(header);
   if (!meta || typeof meta !== "object" || !("kind" in meta)) return;
   const source = lines.join("\n");
   if (meta.kind === "illustration") return renderDrawing(meta, source);
-  if (drawingOnly) return;
+  if (drawingOnly || caption) return;
   if (meta.kind === "svg") return readIllustration(meta, source);
   return readVisual(meta, source, offer);
 }

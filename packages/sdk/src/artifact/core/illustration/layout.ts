@@ -163,10 +163,18 @@ const contrast = (paper: string) => {
 };
 export function review(scene: Drawing) {
   const { pixels, owners } = proof(scene);
-  const labels = [
-    ...scene.labels,
-    ...scene.parts.map((part) => partAnchor(owners, pixels, part, scene.height)),
-  ];
+  // An explicit point can already label the same painted object. Keep its
+  // precise location; identical names on separate objects remain distinct.
+  const labels = [...scene.labels];
+  for (const part of scene.parts) {
+    const anchor = partAnchor(owners, pixels, part, scene.height);
+    const marked = scene.labels.some(({ text, x, y }) => {
+      if (text !== part.text || x >= width || y >= scene.height) return false;
+      const owner = owners[Math.floor(y / unit) * cols + Math.floor(x / unit)]!;
+      return part.start < owner && owner <= part.stop;
+    });
+    if (!marked) labels.push(anchor);
+  }
   const marks = [...scene.marks, ...scene.routes.map((args) => route(args, labels))];
   const drawing = { ...scene, labels, marks };
   const backdrop = scene.routes.length ? proof(drawing).pixels : pixels;
