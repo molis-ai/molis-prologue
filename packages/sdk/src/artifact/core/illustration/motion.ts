@@ -127,9 +127,10 @@ export function motion(source: string, parameters: Parameter[]) {
 
 export function at(v: Track, frame: number, count: number) {
   if (typeof v === "number") return v;
-  const t = v.length === 2 ? frame / (count - 1) : frame;
-  const i = Math.floor(t);
+  // Multiply before dividing so an integral step lands on its exact coordinate.
+  if (v.length === 2) return v[0]! + ((v[1]! - v[0]!) * frame) / (count - 1);
+  const i = Math.floor(frame);
   const from = v[i];
   if (from === undefined) throw new RangeError("Frame outside the track");
-  return from + ((v[i + 1] ?? from) - from) * (t - i);
+  return from + ((v[i + 1] ?? from) - from) * (frame - i);
 }

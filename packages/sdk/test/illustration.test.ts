@@ -105,6 +105,9 @@ describe("portable illustration", () => {
     expect(v.kind).toBe("motion");
     const plot = motion(v.source, v.parameters)!;
     expect(plot.count).toBe(3);
+    for (let i = 0; i <= 10; i++) {
+      expect(at([198, 18], i, 11)).toBe(198 - 18 * i);
+    }
     expect(at(plot.scene.items[1]!.x!, 1, plot.count)).toBe(180);
     expect(validValues(v, { t: 1.5 })).toBe(false);
     expect(restoreValues(v, { t: 1, other: 3 })).toEqual({ t: 0 });
