@@ -60,4 +60,11 @@ JavaScript 读不回 API Key。测试输出无明文。过期许可不能再用�
 
 ### 凭据列表
 
-Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 从私有 id 索引逐把核实钥匙串，读取失败不伪报空表。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
+Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
+
+Tauri 的 `credential_list` 先读取本应用的私有 id 索引，再逐条核实钥匙串。一条旧凭据拒绝访问时，其他已核实的连接仍可使用。
+
+- 只有 `ready` 项提供已核实的标签与版本。单条无法访问时保留原引用，返回 `unavailable`、空标签和版本 0。即使全部无法访问，也逐条返回，禁止猜测标签或回传密钥和底层错误。
+- 已删除的条目和读出后无法解析的记录继续跳过。枚举只读，不清理索引、不重试或新增授权。下次枚举重新核实，访问恢复后可原样使用。
+- 锁或索引整体不可用时仍报 `STORAGE_UNAVAILABLE`。沿用 Host 5.0 的状态和权限边界，不增加开关。
+- 验收用 `cargo test --manifest-path crates/Cargo.toml -p prologue-host-tauri credential_list` 和 `pnpm exec vitest run packages/sdk/test/tauri-transport.test.ts` 检查混合结果、恢复和整表失败。消费应用用隔离的桌面测试验证多把凭据重开、选用与移除。

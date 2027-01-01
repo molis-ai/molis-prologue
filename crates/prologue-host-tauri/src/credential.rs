@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use uuid::Uuid;
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
@@ -132,18 +132,36 @@ pub(crate) fn credential_list(
         .map_err(|_| index_error())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| index_error())?;
+    Ok(read_indexed(ids, |id| {
+        keyring::Entry::new(service, id)?.get_password()
+    }))
+}
+
+fn read_indexed(
+    ids: Vec<String>,
+    read: impl Fn(&str) -> Result<String, keyring::Error>,
+) -> Vec<CredentialSnapshot> {
     let mut snapshots = Vec::with_capacity(ids.len());
     for id in ids {
-        let entry = keyring::Entry::new(service, &id).map_err(|_| index_error())?;
-        let stored = match entry.get_password() {
-            Ok(raw) => Zeroizing::new(raw),
+        let (state, label, version) = match read(&id) {
+            Ok(raw) => {
+                let stored = Zeroizing::new(raw);
+                let Some(item) = decode_secret(&stored) else {
+                    // 和 inspect 一致，跳过无法解析的记录。
+                    continue;
+                };
+                ("ready", item.label, item.version)
+            }
             // 已删除或登记后写入中断。不能在枚举时清理，另一个实例可能仍在写入。
             Err(keyring::Error::NoEntry) => continue,
-            Err(_) => return Err(index_error()),
-        };
-        let Some(item) = decode_secret(&stored) else {
-            // 单条损坏记录隔离跳过，与 `inspect` 的 "missing" 语义一致，不拖垮整个枚举。
-            continue;
+            // 索引只有 id。无法核实标签和版本时保留引用，继续检查下一条。
+            Err(error) => {
+                // 编码错误携带原始字节，同成功读取的内容一样清零。
+                if let keyring::Error::BadEncoding(mut bytes) = error {
+                    bytes.zeroize();
+                }
+                ("unavailable", String::new(), 0)
+            }
         };
         snapshots.push(CredentialSnapshot {
             credential_ref: ExactRef {
@@ -151,12 +169,12 @@ pub(crate) fn credential_list(
                 id,
                 revision: 1,
             },
-            label: item.label,
-            version: item.version,
-            state: "ready".into(),
+            label,
+            version,
+            state: state.into(),
         });
     }
-    Ok(snapshots)
+    snapshots
 }
 
 pub(crate) fn credential_write(
@@ -435,6 +453,33 @@ mod tests {
 
     use super::{Stored, TEST_SERVICE, credential_write, decode_secret, encode_secret, inspect};
 
+    #[test]
+    fn credential_list_isolates_denied_entries_and_skips_missing_ones() {
+        let denied = || {
+            keyring::Error::NoStorageAccess(
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
+            )
+        };
+        let ids = ["denied", "missing", "available"].map(String::from);
+        let rows = super::read_indexed(ids.into(), |id| match id {
+            "denied" => Err(denied()),
+            "missing" => Err(keyring::Error::NoEntry),
+            _ => Ok(encode_secret(2, "verified", "fixture").unwrap()),
+        });
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].credential_ref.id, "denied");
+        assert_eq!(rows[0].state, "unavailable");
+        assert!(rows[0].label.is_empty());
+        assert_eq!(rows[0].version, 0);
+        assert_eq!(rows[1].label, "verified");
+        assert_eq!(rows[1].state, "ready");
+        assert_eq!(rows[1].version, 2);
+
+        let blocked = super::read_indexed(vec!["a".into(), "b".into()], |_| Err(denied()));
+        assert_eq!(blocked.len(), 2);
+        assert!(blocked.iter().all(|item| item.state == "unavailable"));
+    }
+
     fn read(stored: &str) -> (u64, String, &str) {
         let Stored {
             version,
@@ -509,6 +554,58 @@ mod tests {
 
         let absent = format!("cred-{}", Uuid::new_v4());
         assert_eq!(inspect(TEST_SERVICE, &absent), ("missing", 0));
+    }
+
+    #[test]
+    fn credential_list_recovers_an_unreadable_item_without_changing_its_neighbors() {
+        let temp = tempfile::tempdir().unwrap();
+        let index = temp.path().join("credential-index.sqlite");
+        let lock = Mutex::new(());
+        let write = |label: &str| {
+            let item = credential_write(
+                TEST_SERVICE,
+                label.into(),
+                b"fixture".to_vec(),
+                &lock,
+                Some(&index),
+            )
+            .unwrap();
+            Planted(item.credential_ref.id)
+        };
+        let first = write("first");
+        let middle = write("middle");
+        let last = write("last");
+        let entry = keyring::Entry::new(TEST_SERVICE, &middle.0).unwrap();
+        // 在测试服务中让 get_password 真正失败，不触碰用户授权设置。
+        entry.set_secret(&[0xff]).unwrap();
+        let list = || super::credential_list(&index, TEST_SERVICE, &lock).unwrap();
+        let rows = list();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].credential_ref.id, first.0);
+        assert_eq!(rows[0].label, "first");
+        assert_eq!(rows[1].credential_ref.id, middle.0);
+        assert_eq!(rows[1].state, "unavailable");
+        assert!(rows[1].label.is_empty());
+        assert_eq!(rows[1].version, 0);
+        assert_eq!(rows[2].credential_ref.id, last.0);
+        assert_eq!(rows[2].state, "ready");
+        assert_eq!(rows[2].label, "last");
+
+        super::store(&entry, 2, "middle", "fixture").unwrap();
+        let restored = list();
+        assert_eq!(restored.len(), 3);
+        assert_eq!(restored[1].credential_ref.id, middle.0);
+        assert_eq!(restored[1].state, "ready");
+        assert_eq!(restored[1].label, "middle");
+        assert_eq!(restored[1].version, 2);
+    }
+
+    #[test]
+    fn credential_list_propagates_index_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let error =
+            super::credential_list(directory.path(), TEST_SERVICE, &Mutex::new(())).unwrap_err();
+        assert_eq!(error.code(), "STORAGE_UNAVAILABLE");
     }
 
     #[test]
