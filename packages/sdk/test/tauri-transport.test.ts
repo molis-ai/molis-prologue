@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTauriHost } from "../src/tauri.js";
-import type { PrologueError } from "../src/index.js";
+import { createRuntime, type PrologueError } from "../src/index.js";
+import { createMemoryHost } from "../src/testing/api/index.js";
 
 /*
  * 没有 Tauri 桥（不在桌面窗口里）时，Host 必须**明确不可用**，不能静默退化成
@@ -89,6 +90,34 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
       ),
       ...manifest,
     },
+  });
+
+  it("凭据列表保留不可访问的引用和两侧可用项，下次读取重新核实", async () => {
+    const ref = (id: string) => ({ kind: "credential", id, revision: 1 });
+    const first = { ref: ref("a"), label: "first", state: "ready", version: 2 };
+    const blocked = { ref: ref("b"), label: "", state: "unavailable", version: 0 };
+    const last = { ref: ref("c"), label: "last", state: "ready", version: 1 };
+    const restored = { ref: ref("b"), label: "middle", state: "ready", version: 3 };
+    const host = { ...createMemoryHost(), listCredentials: createTauriHost().listCredentials };
+    const runtime = await createRuntime({ host, app: { appId: "test.credentials", appVersion: "1.0.0" }, preset: "model-only" });
+    try {
+      invoke.mockResolvedValueOnce([first, blocked, last]);
+      await expect(runtime.credentials.list()).resolves.toEqual([first, blocked, last]);
+      expect(invoke).toHaveBeenCalledWith("plugin:prologue-host-tauri|credential_list", {});
+      invoke.mockRejectedValueOnce({ code: "STORAGE_UNAVAILABLE", message: "Index unavailable." });
+      await expect(runtime.credentials.list()).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      invoke.mockResolvedValueOnce([first, restored, last]);
+      await expect(runtime.credentials.list()).resolves.toEqual([first, restored, last]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("不可访问的条目仍须遵守凭据元数据边界", async () => {
+    invoke.mockResolvedValueOnce([{
+      ref: { kind: "credential", id: "b", revision: 1 }, label: "", state: "unavailable", version: 0, secret: "fixture",
+    }]);
+    await expect(createTauriHost().listCredentials()).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
   });
 
   it("rejects a shell that would ignore the requested window before any workspace command", async () => {

@@ -244,7 +244,7 @@ Node 对字节完全相同的已认证封套复用密文的二进制表示。每
 
 ### 凭据列表
 
-Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 从私有 id 索引逐把核实钥匙串，读取失败不伪报空表。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
+Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 从私有 id 索引逐把核实钥匙串。单条无法访问时保留引用，返回 `unavailable`、空标签和版本 0，其他可用项仍返回 `ready`。仅用已核实的 `ready` 项匹配标签。锁或索引失败仍报 `STORAGE_UNAVAILABLE`。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
 
 Node OAuth 在 Host 的应用专属私有存储中用一份 AEAD 正文和同一个版本保存访问与刷新材料。刷新前先按版本取走刷新权，普通网络许可只取访问值，使用已有通道检查。销毁一次撤销整份，不开放单独覆盖一半。普通手动凭据和环境装配仍只活在本 Host 实例。应用控制回调、网络配置和授权，用户控制登录登出。
 

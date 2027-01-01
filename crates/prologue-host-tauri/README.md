@@ -11,7 +11,7 @@
 ## 现有能力（Host 协议 5.0）
 
 - **握手与身份。** 报出这台 Host 真有的能力；缺必需能力就失败，不降级成「先用着」。**报的是这次构建真的授予的那几档**（见「能力表照实报」），并按当前平台真探 `sandbox`、按出网装配真报 `enterpriseNetwork`。
-- **只写凭证与安全枚举。** API Key 与 OAuth 凭据进系统钥匙串（按受信任 Tauri `app.config().identifier` 派生独立服务名，见 `V-P0-04`），JS 读不回来。出网前由本层注入 `Authorization: Bearer`、`x-api-key` 或 MCP 通道允许的 `authScheme: { mcpHeader }`；`credential_list` / `credential_inspect` 仅回引用、原始标签、状态与版本。
+- **只写凭证与安全枚举。** API Key 与 OAuth 凭据进系统钥匙串（按受信任 Tauri `app.config().identifier` 派生独立服务名，见 `V-P0-04`），JS 读不回来。出网前由本层注入 `Authorization: Bearer`、`x-api-key` 或 MCP 通道允许的 `authScheme: { mcpHeader }`；`credential_list` 与 `credential_inspect` 仅回元数据。枚举时单条无法访问只返回原引用、`unavailable`、空标签和版本 0，其他可用项保留原标签和版本。索引整体失败仍报 `STORAGE_UNAVAILABLE`。
 - **受控出网与单通道流。** 准备、执行、取消、查询四条命令，流式字节经单一 Tauri `Channel` 按序送回 JS（`{ type: "response" | "chunk" | "finished" }`）；JS 仅在 `invoke` 返回与有序 `finished` 标记双双到达且一致后才结案，`invoke` 拒错立即收口，零 sleep 宽限启发式。
 - **授权根内文件操作与监听。** 用户点名一棵目录后签发不透明根引用（`WorkspaceGrant.ref` 与持久化 `durableKey` 分离），列举、读取（含行窗选区与扩展名 MIME 提示）、补丁、路径变更、检查点回退与目录监听（`workspace_watch`/`workspace_unwatch`）均经同一授权根检查，挡住 `..` 与符号链接逃逸；内容检索统一由 SDK 侧经 `listDir`/`readFile` 完成，不设原生 `workspace_search` IPC。进程退出授权失效。
 - **原生资源吸入与私有物理日志。** `resource.intake`（`intake_open/stage/publish/read/discard/destroy/hold`）与仅限 Host 私有目录的追加日志（`log_open/append/read`）随默认档开放，握手 `resource.intake` 报 `present`。
