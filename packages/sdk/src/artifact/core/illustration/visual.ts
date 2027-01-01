@@ -1,49 +1,6 @@
 import { motion } from "./motion.js";
-import type { Parameter, Visual, VisualKind, Values } from "./types.js";
-
-const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const only = (o: object, fields: string[]) => Object.keys(o).every((k) => fields.includes(k));
-const str = (v: unknown, max = 64): v is string =>
-  typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\u0000-\u001f<>]/.test(v);
-const numeric = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-function parameter(x: unknown): x is Parameter {
-  if (
-    !obj(x) ||
-    !str(x.key, 32) ||
-    !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(x.key) ||
-    x.key === "prototype" ||
-    x.key in Object.prototype ||
-    !str(x.label)
-  )
-    return false;
-  const fields = ["key", "type", "label", "initial"];
-  switch (x.type) {
-    case "boolean":
-      return only(x, fields) && typeof x.initial === "boolean";
-    case "number":
-      return (
-        only(x, [...fields, "min", "max", "unit"]) &&
-        (x.unit === undefined || str(x.unit)) &&
-        numeric(x.min) &&
-        numeric(x.max) &&
-        numeric(x.initial) &&
-        x.min <= x.initial &&
-        x.initial <= x.max
-      );
-    case "option":
-      return (
-        only(x, [...fields, "options"]) &&
-        Array.isArray(x.options) &&
-        x.options.length <= 16 &&
-        new Set(x.options).size === x.options.length &&
-        x.options.every((v) => str(v)) &&
-        str(x.initial) &&
-        x.options.includes(x.initial)
-      );
-    default:
-      return false;
-  }
-}
+import type { Visual, VisualKind, Values } from "./types.js";
+import { obj, only, str, numeric, parameters } from "./parameters.js";
 
 const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).byteLength;
@@ -64,9 +21,15 @@ function validBox(w = 0, h = 0) {
   return w > 0 && h > 0 && h / w <= 3 && w / h <= 10;
 }
 export function staticImage(svg: string) {
+  if (typeof svg !== "string") return false;
   const tags: string[] = [];
   const tag = /<(\/?)([a-z]+)((?:\s+[\w-]+\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))*)\s*(\/?)>/y;
-  if (bytes(svg) > 32768 || /[&\\\0\ud800-\udfff]/u.test(svg)) return false;
+  // The img decoder consumes XML, even when the surrounding page is HTML.
+  if (
+    bytes(svg) > 32768 ||
+    /[&\\\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]|\]\]>/u.test(svg)
+  )
+    return false;
   let i = 0,
     count = 0;
   while (i < svg.length) {
@@ -112,10 +75,7 @@ export function readVisual(meta: unknown, source: string, offer?: VisualKind): V
     (meta.after !== undefined && !str(meta.after, 300)) ||
     !Array.isArray(meta.refs) ||
     meta.refs.length ||
-    !Array.isArray(meta.parameters) ||
-    meta.parameters.length > 12 ||
-    !meta.parameters.every(parameter) ||
-    new Set(meta.parameters.map((p) => p.key)).size !== meta.parameters.length ||
+    !parameters(meta.parameters) ||
     typeof source !== "string" ||
     !source.trim()
   )
@@ -139,7 +99,7 @@ export function readVisual(meta: unknown, source: string, offer?: VisualKind): V
   };
 }
 
-export function validValues(visual: Visual, values: unknown): values is Values {
+function fits(visual: Visual, values: unknown): values is Values {
   return (
     obj(values) &&
     Object.keys(values).length === visual.parameters.length &&
@@ -153,9 +113,14 @@ export function validValues(visual: Visual, values: unknown): values is Values {
   );
 }
 
+export function validValues(visual: Visual, values: unknown): values is Values {
+  return parameters(visual.parameters) && fits(visual, values);
+}
+
 /** Restore a complete validated snapshot or the declared initial values. Never
  * blend part of another figure's state into this one. */
 export function restoreValues(visual: Visual, snapshot: unknown): Values {
-  if (validValues(visual, snapshot)) return { ...snapshot };
+  if (!parameters(visual.parameters)) return {};
+  if (fits(visual, snapshot)) return { ...snapshot };
   return Object.fromEntries(visual.parameters.map((p) => [p.key, p.initial]));
 }

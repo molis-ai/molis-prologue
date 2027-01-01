@@ -100,6 +100,41 @@ describe("portable illustration", () => {
     });
   });
 
+  it("counts visible labels after matching points to their own parts", () => {
+    const parts = Array.from({ length: 5 }, (_, i) => {
+      const x = 40 + 90 * i;
+      return `part p${i}\noval #111111 ${x} 90 20 30\nend\nlabel ${x} 90 p${i}`;
+    }).join("\n");
+    const figure = draft(parts + "\nroute #214244 p0 p4");
+    expect(checkIllustration({ draft: figure })).toEqual({ status: "valid" });
+    const image = decodeVisual(figure, "svg")!;
+    for (let i = 0; i < 5; i++) expect(image.source).toContain(`>p${i}</text>`);
+    const over = draft(parts + "\nlabel 20 200 A\nlabel 40 200 B\nlabel 60 200 C\nlabel 80 200 D");
+    expect(decodeVisual(over, "svg")).toBeUndefined();
+  });
+
+  it("rejects text the XML image decoder cannot read, without excluding normal whitespace", () => {
+    const sample = (text: string) => svg('<circle r="6"/><text>' + text + "</text>");
+    for (const text of ["a\u0001b", "a\uffffb", "a]]>b"]) {
+      expect(decodeVisual(sample(text), "svg")).toBeUndefined();
+    }
+    expect(decodeVisual(sample("海岸\t\n⚓"), "svg")?.source).toContain("海岸");
+  });
+
+  it("restores a saved scene only when its parameter definition still fits", () => {
+    const original = illustrationGuide("motion").match(/<<<VISUAL>>>[\s\S]*?<<<END_VISUAL>>>/)![0];
+    const figure = decodeVisual(original, "motion")!;
+    const option = { type: "option", key: "t", label: "时刻", initial: "早" };
+    const range = { type: "number", key: "t", label: "时间", initial: 3, min: 0, max: 2 };
+    for (const params of [null, [option], [range], [{ ...option, options: ["子", "午", "子"] }]]) {
+      const saved = JSON.parse(JSON.stringify({ ...figure, parameters: params }));
+      expect(motion(saved.source, saved.parameters)).toBeUndefined();
+      expect(validValues(saved, { t: 1 })).toBe(false);
+      expect(restoreValues(saved, { t: 1 })).toEqual({});
+    }
+    expect(motion(figure.source, figure.parameters)?.count).toBe(3);
+  });
+
   it("legacy shortcuts expand before validation, never persisted as executable content", () => {
     for (const [name, motif] of motifs) {
       const input = svg('<stamp name="' + name + '" x="12" y="8" width="60"/>');

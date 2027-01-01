@@ -13,7 +13,7 @@
    REV=$(git rev-parse --verify 'origin/main^{commit}')
    git -c core.quotepath=false ls-tree -r --name-only "$REV"
    ```
-   - 交叉核对 `packages/sdk/package.json`（5 个公开 `exports`）、封闭 29 模块（[`packages/sdk/src/README.md`](../../../packages/sdk/src/README.md)）、`crates/Cargo.toml`（`prologue-host-contract` + `prologue-host-tauri` 及伴随二进制）、`scripts/`（含 `linux-seccomp.c`）、`evals/`、`.github/workflows/quality.yml` 与全仓活文档。
+   - 交叉核对 `packages/sdk/package.json`（公开入口 `exports`）、封闭 29 模块（[`packages/sdk/src/README.md`](../../../packages/sdk/src/README.md)）、`crates/Cargo.toml`（`prologue-host-contract` + `prologue-host-tauri` 及伴随二进制）、`scripts/`（含 `linux-seccomp.c`）、`evals/`、`.github/workflows/quality.yml` 与全仓活文档。
    - **特别检查冷门路径**：仅在 macOS / Linux / Windows 触发的隔离分支、失败回滚、离线重启恢复、关机清理与干净安装消费脚本。
 3. **分批销账规则（模式 A）**：
    - 按模块或 Crate 记录 `应审文件数 | 已通读 | 仅检索 | 待读 | 排除及依据`；跨角色文件只计一次。

@@ -6,11 +6,11 @@
 
 ## 1. 公开 API 合同与干净离线包消费核查
 
-1. **5 个公开子路径与唯一快照**：
-   - 核对 [`packages/sdk/package.json`](../../../packages/sdk/package.json) `exports`（`.`、`./experimental`、`./node`、`./tauri`、`./testing`）与 [`packages/sdk/test/public-api.snapshot.txt`](../../../packages/sdk/test/public-api.snapshot.txt)（由 [`scripts/public-api.mjs`](../../../scripts/public-api.mjs) 生成）。
+1. **公开子路径与唯一快照**：
+   - 核对 [`packages/sdk/package.json`](../../../packages/sdk/package.json) `exports` 的所有公开入口与 [`packages/sdk/test/public-api.snapshot.txt`](../../../packages/sdk/test/public-api.snapshot.txt)（由 [`scripts/public-api.mjs`](../../../scripts/public-api.mjs) 生成）。
    - 审查 `public-api.snapshot.txt` 变更时逐条确认：是否存在无意破坏性改名/收紧必填字段/泄露内部类型？是否把标注 `@internal` 的基础设施成员（`random` / `assembled` / `defaults`）暴露成稳定合同？试验性积木是否正确落在 `./experimental`？
 2. **宿主隔离与干净安装消费**：
-   - 核实 `index.ts`、`experimental.ts` 仅从 `./<module>/api/index.js` 转出；`index.ts`、`experimental.ts` 与 `tauri.ts` 传递依赖闭包**零 `node:*` 内置模块**；
+   - 核实 `index.ts`、`experimental.ts` 仅从 `./<module>/api/index.js` 转出；所有面向 WebView 的入口及可选绘图入口传递依赖闭包**零 `node:*` 内置模块**；
    - 核实 [`scripts/clean-consumer.mjs`](../../../scripts/clean-consumer.mjs) 全部约束：根与 SDK `package.json` 零 `file:`/`link:`/`portal:` 依赖、SDK 零运行时 `dependencies`、`sideEffects: false`、`@tauri-apps/api` 仅为 `optional` peer、`prune-sdk-output.mjs` 清净陈旧产物、`pnpm pack` + 离线安装不拉入 `@tauri-apps/api`、内部路径被 `exports` 封口、公开消费冒烟与 OS 沙箱行为一致；
    - 核实 CI `paths-filter` 与 OS 矩阵覆盖全部跨语言编译期嵌入资产（如策略 JSON、C seccomp 源码、`include_str!`）与分平台沙箱作业，且门禁脚本（`scripts/*.mjs`）正确处理未暂存删除、跨平台路径分隔符、AST 导入解析与文档 `#anchor` 锚点校验。
 

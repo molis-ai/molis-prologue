@@ -143,19 +143,21 @@ const runtime = await createRuntime({
 **App 身份只由握手派生。** 你传的 `app` 是身份声明，隔离是 Host 那边做的
 ——不是你自己说「我是谁」就算。
 
-### 五个公开入口
+### 公开入口
 
 | 入口 | 给谁 | 带 Node 内建模块吗 |
 |---|---|---|
 | `@prologue/sdk` | 所有人。稳定核心 + 契约，**不含任何 Host 实现** | 不带 |
 | `@prologue/sdk/tauri` | 桌面 WebView（`createTauriHost` 与 Host 合同类型） | 不带 |
 | `@prologue/sdk/node` | Node 侧（脚本、CI、headless 服务：`createNodeHost`、`createNodeMcpAuthPort`、`DEVELOPMENT_PACKAGE_HOSTS`） | 带，**它就是给 Node 的** |
+| `@prologue/sdk/native` | 由原生应用提供模型传输 | 不带 |
+| `@prologue/sdk/illustration` | 按需取用绘图技法、生成独立 SVG、解析交互图稿 | 不带 |
 | `@prologue/sdk/testing` | 测试替身（`createMemoryHost` 等，不具备原生安全） | 不带 |
 | `@prologue/sdk/experimental` | 试验性积木，无稳定性承诺 | 不带 |
 
 拆开的理由很实际：Host 实现不该让每个消费者都替所有 Host 付代价。把
 Node Host 放在根入口里，任何浏览器侧打包都会冒出一串「`node:fs` 已被
-externalize」的警告，让人以为哪里配错了——而它其实只是死重量（`scripts/clean-consumer.mjs` 与 `live-tree.test.ts` 机械保证根入口、`./experimental` 与 `./tauri` 传递闭包零 `node:` 引用）。
+externalize」的警告，让人以为哪里配错了——而它其实只是死重量（`scripts/clean-consumer.mjs` 与 `live-tree.test.ts` 机械保证根入口、`./experimental`、`./native`、`./illustration` 与 `./tauri` 传递闭包零 `node:` 引用）。
 
 ## 四、几件容易做错的事
 

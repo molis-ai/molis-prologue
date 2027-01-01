@@ -49,7 +49,7 @@ description: 在明确要求审查 Prologue SDK 源码、PR 多轮退化回归�
 1. **受检树盘点、多轮 PR 退化与跨层接缝五类排查、D-59 / 限制前移 / `L5` / 零死代码**：必读 [`references/01-inventory-seams-and-anticorruption.md`](references/01-inventory-seams-and-anticorruption.md)。
 2. **五条硬安全底线（`HF1..HF5`）、双端 Host（Node & Tauri）、Window C OS 隔离与双 Rust Crate / IPC / ACL**：涉及安全、Host、网络、命令、凭据、存储或 Rust 时必读 [`references/02-security-host-cage-and-rust.md`](references/02-security-host-cage-and-rust.md)。
 3. **29 模块层边界与四层可配/槽位/三级装配、副作用单链与对账、并发取消撤权/迟到结果/子代理/TaskBoard/压缩/记忆**：涉及内核、引擎、编排或并发恢复时必读 [`references/03-runtime-harness-and-concurrency.md`](references/03-runtime-harness-and-concurrency.md)。
-4. **公开 API 5 入口与干净离线消费、真实 Host 证据下限、多轮测试断言侵蚀与反假测**：审 PR、改公开面或评测试时必读 [`references/04-public-api-consumer-and-testing.md`](references/04-public-api-consumer-and-testing.md)。
+4. **公开 API 入口与干净离线消费、真实 Host 证据下限、多轮测试断言侵蚀与反假测**：审 PR、改公开面或评测试时必读 [`references/04-public-api-consumer-and-testing.md`](references/04-public-api-consumer-and-testing.md)。
 5. **跨文档 SSOT 冲突与防扩散收口（含 29 模块 README）、V0/V1/V2 验证取证与五节中文报告交付**：文档对账、收尾验证与出报告前必读 [`references/05-docs-ssot-and-delivery.md`](references/05-docs-ssot-and-delivery.md)。
 
 ## 标准审查执行七步

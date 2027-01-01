@@ -6,7 +6,7 @@ Prologue 是可独立嵌入 App 的无 UI AI Client / Agent Runtime SDK。
 
 ## 当前状态
 
-- `packages/sdk`：唯一 npm 包（`@prologue/sdk`），提供 `.`、`./node`、`./tauri`、`./native`、`./testing`、`./experimental` 六个公开子路径；终态 29 个模块均已按 [`packages/sdk/src/README.md`](./packages/sdk/src/README.md) 落地实现，并由 `packages/sdk/test/live-tree.test.ts` 机械守卫单向层依赖、无环与 barrel 边界。
+- `packages/sdk`：唯一 npm 包（`@prologue/sdk`），提供 `.`、`./node`、`./tauri`、`./native`、`./testing`、`./experimental` 和 `./illustration` 等公开入口；终态 29 个模块均已按 [`packages/sdk/src/README.md`](./packages/sdk/src/README.md) 落地实现，并由 `packages/sdk/test/live-tree.test.ts` 机械守卫单向层依赖、无环与 barrel 边界。
 - `crates/prologue-host-contract`、`crates/prologue-host-tauri`：Host 协议 5.0 线契约与桌面 Host（支持 macOS Seatbelt / Linux Bubblewrap+seccomp OS 命令隔离、受控出网与原生吸入；`@tauri-apps/api` 为可选 `peerDependency`，Node 消费方零运行时依赖）。
 - 已跑通：多协议真实流式模型调用、授权根内读改文件与 OS 隔离命令执行闭环、副作用审批/对账/恢复、MCP（stdio/HTTP）、多 Agent 编排与干净离线包消费验证。
 

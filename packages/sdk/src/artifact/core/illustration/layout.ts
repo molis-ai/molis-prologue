@@ -175,6 +175,7 @@ export function review(scene: Drawing) {
     });
     if (!marked) labels.push(anchor);
   }
+  if (labels.length > 8) throw new DrawingError("Too many labels");
   const marks = [...scene.marks, ...scene.routes.map((args) => route(args, labels))];
   const drawing = { ...scene, labels, marks };
   const backdrop = scene.routes.length ? proof(drawing).pixels : pixels;

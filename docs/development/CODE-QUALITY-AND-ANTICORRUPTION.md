@@ -14,10 +14,10 @@
   - 永久退役对文件行数、函数行数、类行数及目录文件数的机械棘轮，以及扫注释语言或文档字数的形式主义检查。
   - 评审时仍关注「单一变化原因」：当单个文件或状态机混杂多个独立写主人、难以独立验证或一处改动连带无关路径时，按真实职责拆分；天然内聚的协议表、错误码表或清晰顺序编排不硬拆。
 - **现役自动化静态守卫（只留真正防退化的硬约束）**：
-  1. [`packages/sdk/test/live-tree.test.ts`](../../packages/sdk/test/live-tree.test.ts)：29 模块封闭集合、`core`/`api`/`plugin` 非空落点、5 公开入口规则、`tauri.ts` 传递零 `node:*`、`composition` 不直连 `data-source`/`plugin`、跨模块 barrel 边界、层方向（基于 `> 层：` 声明）、Tarjan SCC 全图无环、领域层禁直取 `Math.random`/`Date.now`/`randomUUID`、零字面 NUL 字节（写 `\0` 转义）、AST 禁裸 `setTimeout` / `AbortSignal.timeout`（统一走 `kernel/core/timer.ts#armBoundedTimeout`）。
+  1. [`packages/sdk/test/live-tree.test.ts`](../../packages/sdk/test/live-tree.test.ts)：29 模块封闭集合、`core`/`api`/`plugin` 非空落点、公开入口规则、`tauri.ts` 传递零 `node:*`、`composition` 不直连 `data-source`/`plugin`、跨模块 barrel 边界、层方向（基于 `> 层：` 声明）、Tarjan SCC 全图无环、领域层禁直取 `Math.random`/`Date.now`/`randomUUID`、零字面 NUL 字节（写 `\0` 转义）、AST 禁裸 `setTimeout` / `AbortSignal.timeout`（统一走 `kernel/core/timer.ts#armBoundedTimeout`）。
   2. [`packages/sdk/test/host-call-sites.test.ts`](../../packages/sdk/test/host-call-sites.test.ts)：Host 外部副作用方法调用点登记表 + 窄口 Port 守卫。
   3. [`packages/sdk/test/tauri-contract.test.ts`](../../packages/sdk/test/tauri-contract.test.ts)：TS↔Rust IPC 命令/参数/响应字段、ACL 最小默认档与双端安全/IO 常量一致性。
-  4. [`scripts/public-api.mjs`](../../scripts/public-api.mjs)：全部 5 个公开子路径导出名与完整 `.d.ts` 类型快照。
+  4. [`scripts/public-api.mjs`](../../scripts/public-api.mjs)：全部公开子路径导出名与完整 `.d.ts` 类型快照。
   5. [`scripts/quality-ratchet.mjs`](../../scripts/quality-ratchet.mjs)：仅增量检查改动文件集合相对 `merge-base` 的三项类型安全债只降不升——`explicit-any`、`as unknown as`（`double-assertion`）、`@ts-ignore`/`@ts-nocheck`（`type-suppression`）。
 
 ---

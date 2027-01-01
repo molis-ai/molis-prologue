@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 const PACKAGE_ROOT = resolve('packages/sdk');
@@ -39,7 +39,7 @@ for (const entry of ['index.js', 'experimental.js', 'native.js', 'tauri.js', 'ar
   const offenders = [...graph(entry)].filter(file => importsOf(file).some(specifier => specifier.startsWith('node:')));
   if (offenders.length) fail(`${entry} pulls node: builtins via ${offenders.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
 }
-if ([...graph('index.js')].some(file => file.includes('/artifact/core/illustration/'))) fail('Runtime loads the optional drawing kit');
+if ([...graph('index.js')].some(file => file.startsWith(join(DIST, 'artifact', 'core', 'illustration') + sep))) fail('Runtime loads the optional drawing kit');
 if (!existsSync(join(DIST, 'node.js'))) fail('dist/node.js is missing');
 const files = (dir) => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
 const orphaned = files(DIST).map(file => relative(DIST, file)).filter(file =>
@@ -63,7 +63,7 @@ import { createMemoryHost } from '@prologue/sdk/testing';
 for (const spec of ['@prologue/sdk', '@prologue/sdk/experimental', '@prologue/sdk/node', '@prologue/sdk/native', '@prologue/sdk/tauri', '@prologue/sdk/illustration', '@prologue/sdk/testing']) {
   assert.ok(import.meta.resolve(spec).includes('/dist/'), spec + ' must resolve into dist');
 }
-for (const spec of ['@prologue/sdk/dist/composition/core/runtime.js', '@prologue/sdk/src/index.js', '@prologue/sdk/package.json']) {
+for (const spec of ['@prologue/sdk/dist/composition/core/runtime.js', '@prologue/sdk/src/index.js', '@prologue/sdk/dist/artifact/core/illustration/drawing.js', '@prologue/sdk/package.json']) {
   assert.throws(() => import.meta.resolve(spec), error => error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED', spec + ' must stay sealed');
 }
 const memory = await createRuntime({ app: { appId: 'consumer.by-name', appVersion: '1.0.0' }, host: createMemoryHost(), preset: 'typed-function' });

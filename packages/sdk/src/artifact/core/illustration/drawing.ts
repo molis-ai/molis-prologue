@@ -156,6 +156,6 @@ export function drawing(source: string, h: unknown, background: unknown, medium:
   }
   closePart();
   if (!marks.length) throw new DrawingError("Empty drawing");
-  if (parts.length + labels.length > 8) throw new DrawingError("Too many labels");
+  if (parts.length > 8 || labels.length > 8) throw new DrawingError("Too many labels");
   return { height, paper, medium, marks, labels, parts, routes };
 }

@@ -1,3 +1,4 @@
+import { parameter } from "./parameters.js";
 import type { Parameter } from "./types.js";
 
 // A drawing is data, never markup. Numeric tracks have either two endpoints
@@ -96,8 +97,16 @@ function validMark(item: Mark, count: number) {
 }
 
 export function motion(source: string, parameters: Parameter[]) {
+  // Stored figures can reach the player independently of the model decoder.
+  if (
+    !Array.isArray(parameters) ||
+    parameters.length !== 1 ||
+    typeof source !== "string" ||
+    source.length > 32768
+  )
+    return;
   const [param] = parameters;
-  if (parameters.length !== 1 || !param || param.type === "boolean" || source.length > 32768) return;
+  if (!parameter(param) || param.type === "boolean") return;
   const count = param.type === "number" ? param.max - param.min + 1 : param.options.length;
   if (
     count < 2 ||
