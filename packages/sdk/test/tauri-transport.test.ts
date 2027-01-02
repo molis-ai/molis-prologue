@@ -73,6 +73,27 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     delete holder.__TAURI_INTERNALS__;
   });
 
+  it("临时凭据不发送持久写入字段，拒绝后不重试普通写入", async () => {
+    const host = createTauriHost();
+    const sent: unknown[] = [];
+    invoke.mockImplementation(async (_command, args) => {
+      sent.push(JSON.parse(JSON.stringify(args)));
+      throw { code: "CREDENTIAL_WRITE_FAILED", message: "Unavailable" };
+    });
+    for (const temporary of [true, false]) {
+      const bytes = new Uint8Array([1, 2, 3]);
+      const error = await failure(() => host.writeCredential({
+        label: "fixture", secret: { plaintext: bytes }, ...(temporary ? { temporary: true } : {}),
+      }));
+      expect(error.code).toBe("CREDENTIAL_WRITE_FAILED");
+      expect([...bytes]).toEqual([0, 0, 0]);
+    }
+    expect(sent).toEqual([
+      { label: "fixture", temporarySecret: [1, 2, 3] },
+      { label: "fixture", secret: [1, 2, 3] },
+    ]);
+  });
+
   const root = { kind: "authorized-root" as const, id: "r", revision: 1 };
   const receipt = (manifest: Record<string, unknown>) => ({
     ownerSubjectId: "u",

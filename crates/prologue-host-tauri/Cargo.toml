@@ -18,7 +18,7 @@ tauri-plugin = { workspace = true, features = ["build"] }
 aes-gcm = { workspace = true }
 base64 = { workspace = true }
 futures-util = { version = "0.3.31", default-features = false }
-keyring = { workspace = true }
+keyring = { workspace = true, optional = true }
 libc = "0.2.177"
 prologue-host-contract = { path = "../prologue-host-contract" }
 notify = "8.2"
@@ -40,13 +40,16 @@ uuid = { version = "1.18.1", features = ["v4"] }
 zeroize = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3.7"
-security-framework-sys = "2.17"
+security-framework = { version = "3.7", optional = true }
+security-framework-sys = { version = "2.17", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [features]
+default = ["system-keyring"]
+system-keyring = ["dep:keyring", "dep:security-framework", "dep:security-framework-sys"]
+device-vault = []
 # 只给本 crate 的集成测试：`testing` 模块（测试钥匙串服务名下的装配与窄入口）。
 # 产品构建不带它，产物里没有 `testing::init` 也没有测试服务名。
 testing = []

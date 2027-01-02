@@ -1,4 +1,4 @@
-//! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
+//! 桌面 Host：握手、原生凭据、OpenAI-compatible HTTP 流。
 
 mod command_isolation;
 mod intake;
@@ -113,11 +113,13 @@ pub mod testing {
 /// 这台 Host 的钥匙串服务名。只有这两组常量：产品装配用 `PRODUCT`，
 /// 只有 `testing::init` 用 `TEST`。**不是配置项**，App 改不了。
 #[derive(Clone, Copy)]
+#[cfg(feature = "system-keyring")]
 struct Keychain {
     credential: &'static str,
     storage: &'static str,
 }
 
+#[cfg(feature = "system-keyring")]
 impl Keychain {
     const PRODUCT: Self = Self {
         credential: credential::SERVICE,
@@ -132,8 +134,19 @@ impl Keychain {
 
 mod command_network;
 mod credential;
+#[cfg(any(feature = "device-vault", all(test, unix)))]
+mod device;
 mod dispatch;
+#[cfg(feature = "system-keyring")]
 mod keychain;
+#[cfg(feature = "device-vault")]
+pub use device::{DeviceKey, DeviceUnavailable};
+#[cfg(all(feature = "system-keyring", feature = "device-vault"))]
+compile_error!(
+    "Select one native credential backend. Device builds require default-features = false."
+);
+#[cfg(not(any(feature = "system-keyring", feature = "device-vault")))]
+compile_error!("Select a native credential backend.");
 mod model_answer;
 mod network_calls;
 mod network_guard;
@@ -204,11 +217,12 @@ struct HostState {
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片；`Arc` 便于放进阻塞线程避免卡住主线程。
     credential_write: Arc<Mutex<()>>,
-    /// 凭据所在的钥匙串服务名，装配时按受信任的 App identifier 派生（`V-P0-04`）。
-    credential_service: Arc<str>,
+    /// 原生凭据后端，装配时按受信任的 App identifier 隔离（`V-P0-04`）。
+    credential_service: Arc<credential::Service>,
     watches: Mutex<HashMap<String, watch::Subscription>>,
     intake: Arc<intake::Intake>,
     logs: PathBuf,
+    #[cfg(feature = "system-keyring")]
     credential_index: PathBuf,
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
@@ -233,33 +247,13 @@ fn store_root<R: Runtime, M: Manager<R>>(app: &M) -> Result<PathBuf, HostError> 
         .path()
         .app_data_dir()
         .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "The host store could not be used."))?
-        .join("store"))
+        .join(STORE_DIR))
 }
 
-/// 租约只落在 App 私有数据目录。解析不到就失败，不和别人共用临时目录。
-fn lease_root<R: Runtime, M: Manager<R>>(app: &M) -> Result<PathBuf, HostError> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "The lease store could not be used."))?
-        .join("store")
-        .join("leases"))
-}
-
-/// 检查点只落在 App 私有数据目录。解析不到就失败，不落公共临时目录。
-fn checkpoint_root<R: Runtime, M: Manager<R>>(app: &M) -> Result<PathBuf, HostError> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|_| {
-            HostError::new(
-                "STORAGE_UNAVAILABLE",
-                "The checkpoint store could not be used.",
-            )
-        })?
-        .join("store")
-        .join("checkpoints"))
-}
+#[cfg(feature = "system-keyring")]
+const STORE_DIR: &str = "store";
+#[cfg(feature = "device-vault")]
+const STORE_DIR: &str = ".prologue-device-v1";
 
 /// 这次构建**真的授予了**哪几档。**握手照它报。**
 ///
@@ -297,6 +291,12 @@ impl GrantedTiers {
 /// 它把授予的档写进 App 的 `OUT_DIR`；这个宏在 App 那边把它读进来。
 #[macro_export]
 macro_rules! init {
+    ($provider:expr) => {
+        $crate::init_with_device(
+            include!(concat!(env!("OUT_DIR"), "/prologue-host-grants.rs")),
+            $provider,
+        )
+    };
     () => {
         $crate::init_granted(include!(concat!(
             env!("OUT_DIR"),
@@ -307,6 +307,7 @@ macro_rules! init {
 
 /// 只按默认那一档装。**改文件和跑命令报 `absent`**——App 授予了那两档就用 [`init!`]
 /// 或 [`init_granted`]。
+#[cfg(feature = "system-keyring")]
 pub fn init<R: Runtime>() -> HostPlugin<R> {
     init_granted(&[])
 }
@@ -317,6 +318,7 @@ pub fn init<R: Runtime>() -> HostPlugin<R> {
 /// （在别处拼出来、按环境挑选、写在扫不到的地方）。名字用
 /// `prologue_host_contract::grants::{WORKSPACE_WRITE, WORKSPACE_COMMAND}`，认不出的名字不算。
 /// 说的必须和 capability 里真的授予的一致：多说只会让 `require` 放行而 ACL 照样拒，少说就提前失败。
+#[cfg(feature = "system-keyring")]
 pub fn init_granted<R: Runtime>(tiers: &[&str]) -> HostPlugin<R> {
     assemble(GrantedTiers::from_names(tiers), Keychain::PRODUCT)
 }
@@ -405,7 +407,17 @@ fn directories(value: &serde_json::Value, key: &str) -> Result<Vec<PathBuf>, Str
 /// 这台 Host 的插件：[`init`]、[`init_granted`]、[`init!`] 给的就是它。配置见 [`HostPluginConfig`]。
 pub type HostPlugin<R> = TauriPlugin<R, Option<HostPluginConfig>>;
 
-fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<R> {
+/// The native app chooses its device implementation at build time, never via IPC.
+#[cfg(feature = "device-vault")]
+pub fn init_with_device<R: Runtime>(tiers: &[&str], provider: impl DeviceKey) -> HostPlugin<R> {
+    assemble(GrantedTiers::from_names(tiers), Arc::new(provider))
+}
+
+fn assemble<R: Runtime>(
+    grants: GrantedTiers,
+    #[cfg(feature = "system-keyring")] keychain: Keychain,
+    #[cfg(feature = "device-vault")] device: Arc<dyn DeviceKey>,
+) -> HostPlugin<R> {
     Builder::<R, Option<HostPluginConfig>>::new("prologue-host-tauri")
         .invoke_handler(tauri::generate_handler![
             handshake,
@@ -480,17 +492,36 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             let sandbox = Arc::new(Mutex::new("read-only".to_string()));
             // 存储、检查点、租约都在这下面：只有 Host 一个写主人，工作区经任何一份根都碰不到。
             let store_dir = store_root(app)?;
+            #[cfg(feature = "system-keyring")]
             let credential_index = store_dir.join("credential-index.sqlite");
-            workspace::guard_host_dir(store_dir.clone());
-            // V-P0-04：按受信任的 Tauri `app.config().identifier` 派生本 App 专属钥匙串命名空间，
+            // V-P0-04：按受信任的 Tauri `app.config().identifier` 派生本 App 专属命名空间，
             // 避免同一台机器上多个消费 App 共用全局存储密钥与凭据槽。
             let app_identifier = app.config().identifier.as_str();
-            let storage_service = storage::scoped_service(keychain.storage, app_identifier);
-            let storage_key_id = storage::scoped_key_id(app_identifier);
-            let credential_service: Arc<str> = Arc::from(credential::scoped_service(
-                keychain.credential,
-                app_identifier,
-            ));
+            #[cfg(feature = "system-keyring")]
+            let (credential_service, storage) = (
+                Arc::<str>::from(credential::scoped_service(
+                    keychain.credential,
+                    app_identifier,
+                )),
+                Storage::open_scoped(
+                    store_dir.clone(),
+                    storage::scoped_service(keychain.storage, app_identifier),
+                    storage::scoped_key_id(app_identifier),
+                ),
+            );
+            #[cfg(feature = "device-vault")]
+            let (credential_service, storage) = {
+                let vault = Arc::new(device::Vault::new(
+                    store_dir.clone(),
+                    app_identifier,
+                    device.clone(),
+                ));
+                vault.prepare()?;
+                let storage = Storage::with_device(store_dir.clone(), vault.clone());
+                (vault, storage)
+            };
+            // Registration may create the directory. Private backends must set its mode first.
+            workspace::guard_host_dir(store_dir.clone());
             let routes = api
                 .config()
                 .as_ref()
@@ -517,18 +548,14 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 allowed_private_hosts: routes.allowed_private_hosts,
                 outbound,
                 network: Mutex::new(NetworkAllowance::default()),
-                store: Mutex::new(Storage::open_scoped(
-                    store_dir.clone(),
-                    storage_service,
-                    storage_key_id,
-                )),
-                mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
+                store: Mutex::new(storage),
+                mutation: Mutation::with_checkpoint_dir(Some(store_dir.join("checkpoints"))),
                 processes: Arc::new(
                     Processes::with_roots(roots)
                         .with_network(command_network)
                         .with_sandbox(
                             Arc::clone(&sandbox),
-                            store_dir,
+                            store_dir.clone(),
                             api.config()
                                 .as_ref()
                                 .is_some_and(|cfg| cfg.allow_command_escalation),
@@ -551,10 +578,11 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 ),
                 credential_write: Arc::new(Mutex::new(())),
                 credential_service,
+                #[cfg(feature = "system-keyring")]
                 credential_index,
                 next_dispatch: Mutex::new(1),
                 sandbox,
-                leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
+                leases: Arc::new(crate::lease::LeaseStore::open(store_dir.join("leases"))?),
                 lease_waits: Mutex::new(HashMap::new()),
             });
             Ok(())
@@ -658,7 +686,7 @@ fn network_allow(
 }
 
 /// Whether this Host has seen a storage-key denial. Never contacts the keychain.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "system-keyring"))]
 pub fn storage_access_required<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
     app.try_state::<HostState>().is_some_and(|state| {
         state
@@ -670,7 +698,7 @@ pub fn storage_access_required<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
 
 /// Explicit native user action only. This is deliberately not a plugin IPC command.
 /// A successful read reuses the same Host and never exports the storage key.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "system-keyring"))]
 pub fn request_storage_access<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), HostError> {
     let state = app
         .try_state::<HostState>()
@@ -1440,15 +1468,40 @@ fn dispatch_settle(
 #[tauri::command]
 async fn credential_write(
     label: String,
-    secret: Vec<u8>,
+    secret: Option<Vec<u8>>,
+    temporary_secret: Option<Vec<u8>>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    let secret = Zeroizing::new(secret);
+    let input = (
+        secret.map(Zeroizing::new),
+        temporary_secret.map(Zeroizing::new),
+    );
+    let (secret, _temporary) = match input {
+        (Some(value), None) => (value, false),
+        #[cfg(feature = "device-vault")]
+        (None, Some(value)) => (value, true),
+        _ => {
+            return Err(HostError::new(
+                "CREDENTIAL_WRITE_FAILED",
+                "The supplied credential input is not supported.",
+            ));
+        }
+    };
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    #[cfg(feature = "system-keyring")]
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_write(&service, label, secret, &lock, Some(&index))
+        credential::credential_write(
+            &service,
+            label,
+            secret,
+            &lock,
+            #[cfg(feature = "system-keyring")]
+            Some(&index),
+            #[cfg(feature = "device-vault")]
+            _temporary,
+        )
     })
     .await
     .map_err(|_| {
@@ -1469,6 +1522,7 @@ async fn credential_replace(
     let secret = Zeroizing::new(secret);
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    #[cfg(feature = "system-keyring")]
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
         credential::credential_replace(
@@ -1477,6 +1531,7 @@ async fn credential_replace(
             secret,
             expected_version,
             &lock,
+            #[cfg(feature = "system-keyring")]
             Some(&index),
         )
     })
@@ -1496,9 +1551,16 @@ async fn credential_delete(
 ) -> Result<CredentialDestruction, HostError> {
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    #[cfg(feature = "system-keyring")]
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_delete(&service, credential_ref, &lock, Some(&index))
+        credential::credential_delete(
+            &service,
+            credential_ref,
+            &lock,
+            #[cfg(feature = "system-keyring")]
+            Some(&index),
+        )
     })
     .await
     .map_err(|_| {
@@ -1515,9 +1577,15 @@ async fn credential_list(
 ) -> Result<Vec<CredentialSnapshot>, HostError> {
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    #[cfg(feature = "system-keyring")]
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_list(&index, &service, &lock)
+        credential::credential_list(
+            #[cfg(feature = "system-keyring")]
+            &index,
+            &service,
+            &lock,
+        )
     })
     .await
     .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Credential metadata is unavailable."))?

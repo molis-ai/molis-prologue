@@ -130,6 +130,8 @@ export interface HostHandshakeReceipt {
 }
 
 export interface CredentialWriteInput {
+  /** Only in Host memory. An unsupported native backend rejects the write. */
+  readonly temporary?: true;
   readonly label: string;
   /** 空字节表示清除。清除之后状态是 `missing`，不是错误。 */
   readonly secret: SecretIngress;
