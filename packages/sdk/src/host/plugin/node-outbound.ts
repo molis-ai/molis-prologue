@@ -207,7 +207,7 @@ function environmentCas(env: Readonly<Record<string, string | undefined>>): stri
   return cas;
 }
 
-const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "x-goog-api-key"] as const;
+const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "x-goog-api-key", "x-subscription-token"] as const;
 
 /**
  * 这一跳走哪台代理；`undefined` 就是直连。`host` 是去掉方括号的目标名，`pinned` 是地址闸核过、要连的那个地址。

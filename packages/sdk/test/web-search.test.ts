@@ -513,3 +513,49 @@ describe("闭集里的那个按钮", () => {
     await kit.runtime.shutdown();
   }, 30_000);
 });
+
+describe("one search surface, provider-specific wire contracts", () => {
+  it("asks only for search on the anonymous AnySearch transport and keeps original positions", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime } = await ready(answer({ jsonrpc: "2.0", id: 1, result: { content: [{
+      type: "text", text: "## Search Results (2 results)\n### 1. Bad\n- **URL**: file:///etc/invalid\n### 2. Tide\n- **URL**: https://example.org/tide\n- hello",
+    }] } }), { probe });
+    const result = await runtime.webSearch.search({ protocol: "anysearch", endpoint: "https://api.anysearch.com/mcp", query: "潮汐", limit: 80 });
+    expect(probe.channel).toBe("web");
+    expect(probe.authScheme).toBe("none");
+    expect(JSON.parse(probe.bodyText ?? "{}")).toEqual({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search", arguments: { query: "潮汐", max_results: 10 } } });
+    expect(result).toMatchObject({ protocol: "anysearch", skipped: 1, hits: [{ rank: 2, title: "Tide", snippet: "hello" }] });
+    await runtime.shutdown();
+  });
+
+  it("does not treat exhausted quota or a tool error as a successful empty list", async () => {
+    const { runtime } = await ready(answer({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Free quota exhausted today" }] } }));
+    await expect(runtime.webSearch.search({ ...shot({ protocol: "anysearch" }) })).rejects.toThrow(/quota exhausted/);
+    await runtime.shutdown();
+  });
+
+  it("sends just the query and count to DeepSeek and keeps summary separate", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, cred } = await ready(answer({ results: [hit({ site_name: "Observatory", snippet: "short", summary: "long", date: "2026-06-10", rerank_score: 2.5 })] }), { probe });
+    const result = await runtime.webSearch.search({ ...shot({ protocol: "deepseek-search", query: "潮 & 汐", limit: 56 }), credentialRef: cred.ref });
+    expect(JSON.parse(probe.bodyText ?? "{}")).toEqual({ query: "潮 & 汐", count: 50 });
+    expect(probe.authScheme).toBe("bearer");
+    expect(result.hits).toMatchObject([{ rank: 1, snippet: "short", summary: "long", site: "Observatory", publishedAt: "2026-06-10", score: 2.5 }]);
+    await runtime.shutdown();
+  });
+
+  it("sends Brave GET with a Host subscription token and never includes it in the URL", async () => {
+    const { runtime, host, cred } = await ready(answer({ web: { results: [hit({ description: "short", extra_snippets: ["one", "two"] })] } }));
+    const prepare = host.prepareModelNetwork.bind(host);
+    const wires: unknown[] = [];
+    host.prepareModelNetwork = input => {
+      const { method, ...rest } = input;
+      wires.push([method, input.channel, input.authScheme, input.endpoint, input.body.byteLength]);
+      return prepare(rest);
+    };
+    const result = await runtime.webSearch.search({ protocol: "brave-search", query: "a & b", endpoint: "https://api.search.brave.com/res/v1/web/search", credentialRef: cred.ref, freshness: "week" });
+    expect(wires).toEqual([["GET", "web", "x-subscription-token", "https://api.search.brave.com/res/v1/web/search?q=a+%26+b&text_decorations=false&freshness=pw", 0]]);
+    expect(result.hits).toMatchObject([{ rank: 1, snippet: "short", fragments: ["one", "two"] }]);
+    await runtime.shutdown();
+  });
+});

@@ -288,6 +288,7 @@ const FORBIDDEN_EXTRA_HEADERS = new Set([
   "authorization",
   "x-api-key",
   "x-goog-api-key",
+  "x-subscription-token",
   "cookie",
   "proxy-authorization",
   "host",
@@ -404,8 +405,8 @@ function requestHeaders(
     catch { throw createPrologueError("MODEL_NETWORK_FAILED", "Invalid MCP credential value."); }
   } else if (authScheme === "x-api-key") {
     headers.set("x-api-key", secret);
-  } else if (authScheme === "x-goog-api-key") {
-    headers.set("x-goog-api-key", secret);
+  } else if (authScheme === "x-goog-api-key" || authScheme === "x-subscription-token") {
+    headers.set(authScheme, secret);
   } else if (authScheme === "bearer") {
     headers.set("authorization", `Bearer ${secret}`);
   }

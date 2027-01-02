@@ -10,7 +10,7 @@ use prologue_host_contract::{HostError, ModelAnswer, ModelAnswerFields};
 const MAX_ANSWER_FIELDS: usize = 16;
 const MAX_ANSWER_FIELD_CHARS: usize = 256;
 /// 带着钥匙、会话或质询的头。点它们是拒绝，不是略过。
-const PRIVATE_HEADERS: [&str; 9] = [
+const PRIVATE_HEADERS: [&str; 10] = [
     "authorization",
     "www-authenticate",
     "authentication-info",
@@ -20,6 +20,7 @@ const PRIVATE_HEADERS: [&str; 9] = [
     "x-api-key",
     "api-key",
     "x-goog-api-key",
+    "x-subscription-token",
 ];
 
 fn within_limit(text: &str) -> bool {

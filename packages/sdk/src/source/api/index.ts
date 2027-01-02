@@ -41,6 +41,7 @@ export {
   type WebSearchSpend,
 } from "../core/index.js";
 export { BUILT_IN_WEB_SEARCH_ADAPTERS } from "../plugin/registry.js";
+export { ANYSEARCH, BRAVE_SEARCH, DEEPSEEK_SEARCH } from "../plugin/web-providers.js";
 export { TAVILY } from "../plugin/tavily.js";
 export type {
   WebSearchDefaults,

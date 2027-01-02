@@ -61,6 +61,11 @@ export interface WebSearchRequest {
  * 立」。
  */
 export interface WebSearchHit {
+  /** Provider position, before rejecting unusable rows. */
+  readonly rank?: number;
+  readonly site?: string;
+  readonly summary?: string;
+  readonly fragments?: readonly string[];
   readonly title: string;
   readonly url: string;
   /**
@@ -88,6 +93,7 @@ export interface WebSearchSpend {
 }
 
 export interface WebSearchOutcome {
+  readonly skipped?: number;
   readonly hits: readonly WebSearchHit[];
   /**
    * 对方顺带写的那句直接回答。有几家有。

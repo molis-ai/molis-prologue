@@ -1651,6 +1651,14 @@ async fn model_network_prepare(
         ));
     }
     let answer_fields = answer_fields.map(model_answer::checked).transpose()?;
+    if auth_scheme == ModelAuthScheme::XSubscriptionToken
+        && (channel != NetworkChannel::Web || credential_ref.is_none())
+    {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "A subscription token requires a web credential.",
+        ));
+    }
     if let ModelAuthScheme::McpHeader(name) = &auth_scheme {
         let lower = name.to_ascii_lowercase();
         if channel != NetworkChannel::Mcp
@@ -2505,6 +2513,9 @@ fn apply_auth_header(
         ModelAuthScheme::None => return Ok(()),
         ModelAuthScheme::XApiKey => Some(HeaderName::from_static("x-api-key")),
         ModelAuthScheme::XGoogApiKey => Some(HeaderName::from_static("x-goog-api-key")),
+        ModelAuthScheme::XSubscriptionToken => {
+            Some(HeaderName::from_static("x-subscription-token"))
+        }
         ModelAuthScheme::McpHeader(name) => {
             Some(HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
                 HostError::new("RUNTIME_OPTIONS_INVALID", "Invalid MCP credential header.")
@@ -2538,6 +2549,7 @@ fn apply_extra_headers(
             "authorization"
                 | "x-api-key"
                 | "x-goog-api-key"
+                | "x-subscription-token"
                 | "cookie"
                 | "proxy-authorization"
                 | "host"
@@ -2993,6 +3005,12 @@ mod credential_to_network {
         let api_headers = held.network_headers(ModelAuthScheme::XApiKey);
         assert_header_matches(&api_headers, HeaderName::from_static("x-api-key"), &secret);
 
+        let search = held.network_headers(ModelAuthScheme::XSubscriptionToken);
+        assert_header_matches(
+            &search,
+            HeaderName::from_static("x-subscription-token"),
+            &secret,
+        );
         let bearer_headers = held.network_headers(ModelAuthScheme::Bearer);
         let mut bearer_expected = format!("Bearer {secret}");
         assert_header_matches(&bearer_headers, AUTHORIZATION, &bearer_expected);

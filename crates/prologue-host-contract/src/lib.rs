@@ -263,6 +263,7 @@ pub enum ModelAuthScheme {
     Bearer,
     XApiKey,
     XGoogApiKey,
+    XSubscriptionToken,
     None,
 }
 
@@ -273,6 +274,7 @@ impl ModelAuthScheme {
             Self::Bearer => "bearer",
             Self::XApiKey => "x-api-key",
             Self::XGoogApiKey => "x-goog-api-key",
+            Self::XSubscriptionToken => "x-subscription-token",
             Self::None => "none",
         }
     }

@@ -2,7 +2,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { MAX_ANSWER_FIELD_CHARS, MAX_ANSWER_FIELDS, type ModelAnswer, type ModelAnswerFields } from "./contract.js";
 
 /** Headers that carry a key, a session or a challenge. Asking for one is refused, not ignored. */
-const PRIVATE_HEADERS: ReadonlySet<string> = new Set(["authorization", "www-authenticate", "authentication-info", "set-cookie", "set-cookie2", "cookie", "x-api-key", "api-key", "x-goog-api-key"]);
+const PRIVATE_HEADERS: ReadonlySet<string> = new Set(["authorization", "www-authenticate", "authentication-info", "set-cookie", "set-cookie2", "cookie", "x-api-key", "api-key", "x-goog-api-key", "x-subscription-token"]);
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
 const FIELD_PATH = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,2}$/;
 

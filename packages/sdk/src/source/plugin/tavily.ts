@@ -35,7 +35,7 @@ function readHits(raw: unknown): WebSearchHit[] {
     );
   }
   const hits: WebSearchHit[] = [];
-  for (const one of raw as readonly unknown[]) {
+  for (const [index, one] of (raw as readonly unknown[]).entries()) {
     const url = typeof one === "object" && one !== null ? (one as Record<string, unknown>)["url"] : undefined;
     if (typeof url !== "string" || url.length === 0) {
       /*
@@ -47,6 +47,7 @@ function readHits(raw: unknown): WebSearchHit[] {
     const fields = one as Record<string, unknown>;
     hits.push(
       Object.freeze({
+        rank: index + 1,
         title: typeof fields["title"] === "string" ? fields["title"] : url,
         url,
         snippet: typeof fields["content"] === "string" ? fields["content"] : undefined,
@@ -110,8 +111,10 @@ export const TAVILY: WebSearchAdapter = {
       );
     }
     const body = parsed as Record<string, unknown>;
+    const hits = readHits(body["results"]);
     return Object.freeze({
-      hits: Object.freeze(readHits(body["results"])),
+      skipped: (body["results"] as unknown[]).length - hits.length,
+      hits: Object.freeze(hits),
       // 对方那句直接回答**单独放**：调用方有权知道自己看的是一句生成的
       // 话还是几条链接。
       answer: typeof body["answer"] === "string" ? body["answer"] : undefined,

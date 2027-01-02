@@ -301,9 +301,14 @@ impl Outbound {
             url,
             addresses[0],
             headers.values().any(|value| value.is_sensitive())
-                || ["authorization", "x-api-key", "x-goog-api-key"]
-                    .iter()
-                    .any(|k| headers.contains_key(*k)),
+                || [
+                    "authorization",
+                    "x-api-key",
+                    "x-goog-api-key",
+                    "x-subscription-token",
+                ]
+                .iter()
+                .any(|k| headers.contains_key(*k)),
         ) {
             let mut numeric = url.clone();
             numeric.set_ip_host(addresses[0].ip()).map_err(failed)?;

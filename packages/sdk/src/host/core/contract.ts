@@ -188,7 +188,7 @@ export type HostSandboxPosture = "read-only" | "workspace-write" | "danger-full-
  * `allowedPrivateHosts`）：无密码的 Ollama / LM Studio / vLLM。别的模型调用不带钥匙，Host 在准备时就拒。
  * 模型模块用的是同一个类型（`model/core/types.ts` 转出这一份）。
  */
-export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "none";
+export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "x-subscription-token" | "none";
 
 /** 出网允许的 HTTP 方法。缺省 POST；DELETE 只给 MCP 结束会话。 */
 export type ModelNetworkMethod = "POST" | "DELETE" | "GET";

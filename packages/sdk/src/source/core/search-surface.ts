@@ -19,6 +19,9 @@ const DEFAULT_MAX_SEARCH_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 /** 一次搜索的回执。 */
 export interface WebSearchReceipt {
+  readonly protocol: string;
+  readonly skipped: number;
+  readonly spend: WebSearchOutcome["spend"];
   readonly hits: readonly WebSearchHit[];
   /** 对方顺带写的那句直接回答。**它是模型写的**，所以单独放。 */
   readonly answer: string | undefined;
@@ -126,6 +129,9 @@ export function createWebSearchSurface(
           const { limit: _asked, ...rest } = input;
           const request: WebSearchRequest = limit === undefined ? rest : { ...rest, limit };
 
+          if (adapter.authScheme === "none" && input.credentialRef !== undefined) {
+            throw createPrologueError("SOURCE_SEARCH_INVALID", "Anonymous search cannot consume a credential.");
+          }
           const body = adapter.buildBody({ request });
           const get = adapter.method === "GET";
           const endpoint = get && body.query !== undefined ? withQuery(input.endpoint, body.query) : input.endpoint;
@@ -171,7 +177,10 @@ export function createWebSearchSurface(
             throw error;
           }
           signal.throwIfAborted();
-          return Object.freeze({ hits: outcome.hits, answer: outcome.answer });
+          return Object.freeze({
+            protocol: adapter.protocol, skipped: outcome.skipped ?? 0, spend: outcome.spend,
+            hits: outcome.hits, answer: outcome.answer,
+          });
         } finally {
           disarm();
         }

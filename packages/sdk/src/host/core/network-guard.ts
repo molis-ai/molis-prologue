@@ -446,6 +446,9 @@ export function classifyProviderRejection(text: string): ProviderReason | undefi
 
 /** Only MCP credential references can select a raw login header. */
 export function checkedScheme(input: ModelNetworkPrepareInput): ModelNetworkPrepareInput["authScheme"] {
+  if (input.authScheme === "x-subscription-token" && (input.channel !== "web" || !input.credentialRef)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A subscription token requires a web credential.");
+  }
   if (typeof input.authScheme === "string") return input.authScheme;
   const name = input.authScheme?.mcpHeader;
   if (input.channel !== "mcp" || !input.credentialRef || typeof name !== "string" ||

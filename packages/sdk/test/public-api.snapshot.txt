@@ -14,6 +14,7 @@ AgentModelNetworkPort
 AgentRunGrants
 AgentStartInput
 ALL_KNOBS
+ANYSEARCH
 AppBackground
 AppDataCollection
 AppDelivery
@@ -68,6 +69,7 @@ BoardRunStamp
 BoardScope
 BoundPlugin
 BranchSummarizer
+BRAVE_SEARCH
 BudgetLedger
 buildExport
 buildReminders
@@ -211,6 +213,7 @@ decidePromptCache
 decideRetry
 DecisionVia
 decodeJsonOutput
+DEEPSEEK_SEARCH
 DEFAULT_BACKGROUND_LIMITS
 DEFAULT_BOARD_LIMITS
 DEFAULT_CODE_LIMITS
@@ -6368,7 +6371,7 @@ export interface ModelAttemptFailure {
 }
 
 host/core/contract.d.ts :: ModelAuthScheme
-export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "none";
+export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "x-subscription-token" | "none";
 
 host/core/contract.d.ts :: ModelDispatchAttempt
 export interface ModelDispatchAttempt {
@@ -13976,6 +13979,9 @@ export interface WebSearchInput extends WebSearchRequest {
 
 source/core/search-surface.d.ts :: WebSearchReceipt
 export interface WebSearchReceipt {
+    readonly protocol: string;
+    readonly skipped: number;
+    readonly spend: WebSearchOutcome["spend"];
     readonly hits: readonly WebSearchHit[];
     readonly answer: string | undefined;
 }
@@ -14015,6 +14021,10 @@ export interface WebSearchBody {
 
 source/core/search.d.ts :: WebSearchHit
 export interface WebSearchHit {
+    readonly rank?: number;
+    readonly site?: string;
+    readonly summary?: string;
+    readonly fragments?: readonly string[];
     readonly title: string;
     readonly url: string;
     readonly snippet: string | undefined;
@@ -14024,6 +14034,7 @@ export interface WebSearchHit {
 
 source/core/search.d.ts :: WebSearchOutcome
 export interface WebSearchOutcome {
+    readonly skipped?: number;
     readonly hits: readonly WebSearchHit[];
     readonly answer: string | undefined;
     readonly spend: WebSearchSpend;
@@ -14148,6 +14159,15 @@ BUILT_IN_WEB_SEARCH_ADAPTERS: readonly WebSearchAdapter[]
 
 source/plugin/tavily.d.ts :: TAVILY
 TAVILY: WebSearchAdapter
+
+source/plugin/web-providers.d.ts :: ANYSEARCH
+ANYSEARCH: WebSearchAdapter
+
+source/plugin/web-providers.d.ts :: BRAVE_SEARCH
+BRAVE_SEARCH: WebSearchAdapter
+
+source/plugin/web-providers.d.ts :: DEEPSEEK_SEARCH
+DEEPSEEK_SEARCH: WebSearchAdapter
 
 testing/api/memory-host.d.ts :: createMemoryHost
 export declare function createMemoryHost(options?: MemoryHostOptions, probe?: MemoryHostPrepareProbe): PrologueHost & {
