@@ -193,7 +193,7 @@ function unansweredDrop(record: CallRecord, message: string): PrologueError {
  * is not here either: it has the request and is working on it.
  *
  * An encrypted record damaged on the way ends the connection just the same, and says nothing about the request itself.
- * Damaged on the way back, this side fails to open it (TLS 1.3 and 1.2 name it differently); damaged on the way there, the provider says so.
+ * Damaged on the way back, this side fails to open it (the cipher decides which of two names it gets); damaged on the way there, the provider says so.
  */
 const DROPPED_CONNECTION: ReadonlySet<string> = new Set([
   "ECONNRESET",

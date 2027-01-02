@@ -170,7 +170,7 @@ describe("没有任何回应前，加密记录在路上损坏", () => {
     const server = await damaged("nowhere", "TLSv1.3");
     try {
       const { error, inspected } = await callOnce(server.origin, true);
-      expect(error?.message).toMatch(/fetch failed \(\w+\)/);
+      expect(error?.message).toBe("fetch failed (DEPTH_ZERO_SELF_SIGNED_CERT)");
       expect([inspected.retryable, inspected.unanswered]).toEqual([false, undefined]);
     } finally { await server.close(); }
   });
