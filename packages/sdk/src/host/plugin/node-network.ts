@@ -86,7 +86,7 @@ export interface NetworkDispatchOptions {
    */
   readonly beforeModelDispatch?: (attempt?: ModelDispatchAttempt) => void | Promise<void>;
   /**
-   * A model call whose connection was reset, closed or timed out **before the response headers** may be sent again.
+   * A model call whose connection was reset, closed, timed out or damaged **before the response headers** may be sent again.
    *
    * **Off by default.** The provider may have received the request before the connection died, so a second send can
    * be billed twice. An App whose person prefers the round to go on over a manual "continue" turns this on.
@@ -191,6 +191,9 @@ function unansweredDrop(record: CallRecord, message: string): PrologueError {
  * Only these count as "unanswered": an error without such a cause (or a certificate failure, or a response that
  * started) is not a dropped connection, and is never sent again for it. A provider slow to answer (headers timeout)
  * is not here either: it has the request and is working on it.
+ *
+ * An encrypted record damaged on the way ends the connection just the same, and says nothing about the request itself.
+ * Damaged on the way back, this side fails to open it (the cipher decides which of two names it gets); damaged on the way there, the provider says so.
  */
 const DROPPED_CONNECTION: ReadonlySet<string> = new Set([
   "ECONNRESET",
@@ -203,6 +206,9 @@ const DROPPED_CONNECTION: ReadonlySet<string> = new Set([
   "UND_ERR_SOCKET",
   "UND_ERR_CLOSED",
   "UND_ERR_CONNECT_TIMEOUT",
+  "ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC",
+  "ERR_SSL_CIPHER_OPERATION_FAILED",
+  "ERR_SSL_SSL/TLS_ALERT_BAD_RECORD_MAC",
 ]);
 
 /**
