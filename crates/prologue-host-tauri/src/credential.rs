@@ -1,26 +1,34 @@
-//! 凭证的钥匙串往返。
-//!
-//! **从 `#[tauri::command]` 里抽出来，是为了它能被测。** 锁在命令里的
-//! 逻辑只有真的跑起桌面 App 才验得到，而钥匙串这条路和 Node 的密钥
-//! 文件是两条独立实现——没有证据的那一条迟早各说各话。
-//!
-//! 串行化的锁由调用方给：命令层拿 `HostState` 那把，测试自己给一把。
-//!
-//! 钥匙串服务名由装配时定（`HostState` 带着），这里每个入口都收它。
-//! 只有两个取值，都是常量：产品名和测试名。**不是配置项**——产品
-//! 装配（`init*`）只用产品名，测试名只经 `testing` 和单元测试用。
+//! Host 凭据的编码、版本和生命周期。系统后端通过索引发现条目，
+//! 设备后端只枚举本应用的加密文件，测试连接期间的凭据仅在内存中。
+//! 同一进程的命令共用 HostState 的锁，设备文件的更新另有跨进程锁。
 
+#[cfg(feature = "system-keyring")]
+pub(crate) type Service = str;
+#[cfg(feature = "device-vault")]
+pub(crate) use crate::device::Vault as Service;
+#[cfg(feature = "device-vault")]
+use crate::device::{Entry, Error as EntryError};
+#[cfg(feature = "system-keyring")]
+use crate::keychain::Entry;
+#[cfg(feature = "system-keyring")]
+use keyring::Error as EntryError;
+
+#[cfg(feature = "system-keyring")]
 use sha2::{Digest, Sha256};
+#[cfg(feature = "system-keyring")]
 use std::path::Path;
 use std::sync::Mutex;
 
 use uuid::Uuid;
 
-use zeroize::{Zeroize, Zeroizing};
+#[cfg(feature = "system-keyring")]
+use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
 /// 产品凭据所在的钥匙串服务名。
+#[cfg(feature = "system-keyring")]
 pub(crate) const SERVICE: &str = "prologue.credential";
 
 /// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
@@ -28,6 +36,7 @@ pub(crate) const SERVICE: &str = "prologue.credential";
 pub(crate) const TEST_SERVICE: &str = "prologue.test.credential";
 
 /// 按受信任的 Tauri App `identifier` 派生独立钥匙串服务名，隔离同一台机器上不同消费 App 的凭据（`V-P0-04`）。
+#[cfg(feature = "system-keyring")]
 pub(crate) fn scoped_service(base: &str, app_identifier: &str) -> String {
     let trimmed = app_identifier.trim();
     if trimmed.is_empty() {
@@ -94,6 +103,7 @@ fn index_error() -> HostError {
     HostError::new("STORAGE_UNAVAILABLE", "Credential metadata is unavailable.")
 }
 
+#[cfg(feature = "system-keyring")]
 fn open_index(path: &Path) -> Result<rusqlite::Connection, HostError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| index_error())?;
@@ -107,6 +117,7 @@ fn open_index(path: &Path) -> Result<rusqlite::Connection, HostError> {
     Ok(db)
 }
 
+#[cfg(feature = "system-keyring")]
 fn forget_in_index(path: &Path, service: &str, id: &str) -> Result<(), HostError> {
     open_index(path)?
         .execute(
@@ -118,28 +129,35 @@ fn forget_in_index(path: &Path, service: &str, id: &str) -> Result<(), HostError
 }
 
 pub(crate) fn credential_list(
-    path: &Path,
-    service: &str,
+    #[cfg(feature = "system-keyring")] path: &Path,
+    service: &Service,
     lock: &Mutex<()>,
 ) -> Result<Vec<CredentialSnapshot>, HostError> {
     let _serial = lock.lock().map_err(|_| index_error())?;
-    let db = open_index(path)?;
-    let mut query = db
-        .prepare("SELECT id FROM credentials WHERE service = ? ORDER BY rowid")
-        .map_err(|_| index_error())?;
-    let ids = query
-        .query_map([service], |row| row.get::<_, String>(0))
-        .map_err(|_| index_error())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| index_error())?;
+    #[cfg(feature = "device-vault")]
+    let _file = service.lock().map_err(|_| index_error())?;
+    #[cfg(feature = "system-keyring")]
+    let ids = {
+        let db = open_index(path)?;
+        let mut query = db
+            .prepare("SELECT id FROM credentials WHERE service = ? ORDER BY rowid")
+            .map_err(|_| index_error())?;
+        query
+            .query_map([service], |row| row.get::<_, String>(0))
+            .map_err(|_| index_error())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| index_error())?
+    };
+    #[cfg(feature = "device-vault")]
+    let ids = service.ids().map_err(|_| index_error())?;
     Ok(read_indexed(ids, |id| {
-        crate::keychain::Entry::new(service, id)?.get_password()
+        Entry::new(service, id)?.get_password()
     }))
 }
 
 fn read_indexed(
     ids: Vec<String>,
-    read: impl Fn(&str) -> Result<String, keyring::Error>,
+    read: impl Fn(&str) -> Result<String, EntryError>,
 ) -> Vec<CredentialSnapshot> {
     let mut snapshots = Vec::with_capacity(ids.len());
     for id in ids {
@@ -153,11 +171,12 @@ fn read_indexed(
                 ("ready", item.label, item.version)
             }
             // 已删除或登记后写入中断。不能在枚举时清理，另一个实例可能仍在写入。
-            Err(keyring::Error::NoEntry) => continue,
+            Err(EntryError::NoEntry) => continue,
             // 索引只有 id。无法核实标签和版本时保留引用，继续检查下一条。
-            Err(error) => {
+            Err(_error) => {
                 // 编码错误携带原始字节，同成功读取的内容一样清零。
-                if let keyring::Error::BadEncoding(mut bytes) = error {
+                #[cfg(feature = "system-keyring")]
+                if let EntryError::BadEncoding(mut bytes) = _error {
                     bytes.zeroize();
                 }
                 ("unavailable", String::new(), 0)
@@ -178,13 +197,14 @@ fn read_indexed(
 }
 
 pub(crate) fn credential_write(
-    service: &str,
+    service: &Service,
     label: String,
     secret: impl Into<Zeroizing<Vec<u8>>>,
     lock: &Mutex<()>,
-    index: Option<&Path>,
+    #[cfg(feature = "system-keyring")] index: Option<&Path>,
+    #[cfg(feature = "device-vault")] temporary: bool,
 ) -> Result<CredentialSnapshot, HostError> {
-    // 入口即交由 Zeroizing 托管：无论参数校验失败、锁中毒还是写钥匙串失败，离开作用域都自动清零。
+    // 入口即交由 Zeroizing 托管：无论参数校验失败、锁中毒还是凭据后端写入失败，离开作用域都自动清零。
     let secret = secret.into();
     if label.is_empty() {
         return Err(HostError::new(
@@ -198,11 +218,28 @@ pub(crate) fn credential_write(
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
+    #[cfg(feature = "device-vault")]
+    let _file = if temporary {
+        None
+    } else {
+        Some(service.lock().map_err(|_| index_error())?)
+    };
     let key = std::str::from_utf8(&secret)
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
+    #[cfg(feature = "system-keyring")]
     let id = format!("cred-{}", Uuid::new_v4());
-    let entry = crate::keychain::Entry::new(service, &id)
-        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+    #[cfg(feature = "device-vault")]
+    let id = format!(
+        "{}-{}",
+        if temporary { "probe" } else { "cred" },
+        Uuid::new_v4()
+    );
+    let entry = Entry::new(service, &id).map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "Credential storage is unavailable.",
+        )
+    })?;
 
     /*
      * 空字节在**写新的**这条路上是错误。
@@ -219,6 +256,7 @@ pub(crate) fn credential_write(
     }
 
     // 先登记，写入成功后即使进程在回执前中断也找得到。登记失败不写秘密。
+    #[cfg(feature = "system-keyring")]
     if let Some(path) = index {
         open_index(path)?
             .execute(
@@ -240,11 +278,11 @@ pub(crate) fn credential_write(
     })
 }
 
-/// 钥匙串里存的是 `<版本> <标签 JSON>\n<明文>`。
+/// 凭据后端接收的是 `<版本> <标签 JSON>\n<明文>`。
 ///
 /// 版本必须和秘密**存在一起**：放进程内存里的话重启就没了，而 CAS 替换
 /// 恰恰是在多个进程 / 多次启动之间才有意义。标签同理：替换和清除要原样
-/// 交回写入时的标签（和 Node Host 一致），而钥匙串之外没有别处记它。
+/// 交回写入时的标签（和 Node Host 一致），不另存标签。
 /// 标签按 JSON 字符串写，换行被转义，所以首行只会是头。
 ///
 /// 只认这一种格式。别的样子（没有头、只有版本、头读不出）一律读失败，
@@ -255,8 +293,14 @@ fn encode_secret(version: u64, label: &str, key: &str) -> Result<String, HostErr
     Ok(format!("{version} {label}\n{key}"))
 }
 
-/// 编码后写进钥匙串；编码出来的那份带明文，写完（成不成都）随 Drop 清零。
-fn store(entry: &keyring::Entry, version: u64, label: &str, key: &str) -> Result<(), HostError> {
+/// 编码后交给凭据后端；编码出来的那份带明文，写完（成不成都）随 Drop 清零。
+fn store(
+    #[cfg(feature = "system-keyring")] entry: &keyring::Entry,
+    #[cfg(feature = "device-vault")] entry: &Entry,
+    version: u64,
+    label: &str,
+    key: &str,
+) -> Result<(), HostError> {
     let encoded = Zeroizing::new(encode_secret(version, label, key)?);
     entry
         .set_password(&encoded)
@@ -284,16 +328,17 @@ fn decode_secret(stored: &str) -> Option<Stored<'_>> {
     })
 }
 
-/// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后返回 `(label, secret)` 供通道隔离校验与头注入。
+/// 网络注入走这里：凭据格式为 `<版本> <标签>\n<明文>`，解码后返回 `(label, secret)` 供通道隔离校验与头注入。
 ///
 /// crate 内部窄口，不进公开命令或 testing 导出。存储原文和解码结果均由 `Zeroizing`
 /// 持有，离开作用域或取消/出错时自动清零。不是这一格式的条目读失败。
 pub(crate) fn read_secret_with_label(
-    service: &str,
+    service: &Service,
     id: &str,
 ) -> Result<(String, Zeroizing<String>), HostError> {
-    let entry = crate::keychain::Entry::new(service, id)
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
+    let entry = Entry::new(service, id).map_err(|_| {
+        HostError::new("MODEL_NETWORK_FAILED", "Credential storage is unavailable.")
+    })?;
     let stored = Zeroizing::new(
         entry
             .get_password()
@@ -305,17 +350,17 @@ pub(crate) fn read_secret_with_label(
 }
 
 #[cfg(test)]
-pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, HostError> {
+pub(crate) fn read_secret(service: &Service, id: &str) -> Result<Zeroizing<String>, HostError> {
     read_secret_with_label(service, id).map(|(_, secret)| secret)
 }
 
 /// 查状态和版本，只读一次，不交出明文；读出的原文在每条路上用完即清。
 ///
-/// - 钥匙串本身开不出来：`unavailable`，不是 `missing`。两者对 App 的意思
+/// - 凭据存储不可用：`unavailable`，不是 `missing`。两者对 App 的意思
 ///   不同——`missing` 该让用户重填，`unavailable` 不该。
 /// - 条目不在，或在但不是当前格式（出网也读不出它）：`missing`，版本 0。
-pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
-    let Ok(entry) = crate::keychain::Entry::new(service, id) else {
+pub(crate) fn inspect(service: &Service, id: &str) -> (&'static str, u64) {
+    let Ok(entry) = Entry::new(service, id) else {
         return ("unavailable", 0);
     };
     match entry.get_password() {
@@ -327,18 +372,18 @@ pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
                 None => ("missing", 0),
             }
         }
-        Err(keyring::Error::NoEntry) => ("missing", 0),
+        Err(EntryError::NoEntry) => ("missing", 0),
         Err(_) => ("unavailable", 0),
     }
 }
 
 pub(crate) fn credential_replace(
-    service: &str,
+    service: &Service,
     credential_ref: ExactRef,
     secret: impl Into<Zeroizing<Vec<u8>>>,
     expected_version: Option<u64>,
     lock: &Mutex<()>,
-    index: Option<&Path>,
+    #[cfg(feature = "system-keyring")] index: Option<&Path>,
 ) -> Result<CredentialSnapshot, HostError> {
     let secret = secret.into();
     if credential_ref.kind != "credential" {
@@ -353,8 +398,18 @@ pub(crate) fn credential_replace(
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
-    let entry = crate::keychain::Entry::new(service, &credential_ref.id)
-        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+    #[cfg(feature = "device-vault")]
+    let _file = if credential_ref.id.starts_with("probe-") {
+        None
+    } else {
+        Some(service.lock().map_err(|_| index_error())?)
+    };
+    let entry = Entry::new(service, &credential_ref.id).map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "Credential storage is unavailable.",
+        )
+    })?;
     let stored = Zeroizing::new(
         entry
             .get_password()
@@ -391,6 +446,7 @@ pub(crate) fn credential_replace(
         entry.delete_credential().map_err(|_| {
             HostError::new("CREDENTIAL_WRITE_FAILED", "Could not clear credential.")
         })?;
+        #[cfg(feature = "system-keyring")]
         if let Some(path) = index {
             forget_in_index(path, service, &credential_ref.id)?;
         }
@@ -411,10 +467,10 @@ pub(crate) fn credential_replace(
 }
 
 pub(crate) fn credential_delete(
-    service: &str,
+    service: &Service,
     credential_ref: ExactRef,
     lock: &Mutex<()>,
-    index: Option<&Path>,
+    #[cfg(feature = "system-keyring")] index: Option<&Path>,
 ) -> Result<CredentialDestruction, HostError> {
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
@@ -425,11 +481,22 @@ pub(crate) fn credential_delete(
     let _serial = lock
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
-    let entry = crate::keychain::Entry::new(service, &credential_ref.id)
-        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+    #[cfg(feature = "device-vault")]
+    let _file = if credential_ref.id.starts_with("probe-") {
+        None
+    } else {
+        Some(service.lock().map_err(|_| index_error())?)
+    };
+    let entry = Entry::new(service, &credential_ref.id).map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "Credential storage is unavailable.",
+        )
+    })?;
     match entry.delete_credential() {
         // 本来就没有也算毁了——目标状态是「材料不在」，那已经成立。
-        Ok(()) | Err(keyring::Error::NoEntry) => {
+        Ok(()) | Err(EntryError::NoEntry) => {
+            #[cfg(feature = "system-keyring")]
             if let Some(path) = index {
                 forget_in_index(path, service, &credential_ref.id)?;
             }
@@ -451,19 +518,21 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{Stored, TEST_SERVICE, credential_write, decode_secret, encode_secret, inspect};
+    use super::{
+        EntryError, Stored, TEST_SERVICE, credential_write, decode_secret, encode_secret, inspect,
+    };
 
     #[test]
     fn credential_list_isolates_denied_entries_and_skips_missing_ones() {
         let denied = || {
-            keyring::Error::NoStorageAccess(
+            EntryError::NoStorageAccess(
                 std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
             )
         };
         let ids = ["denied", "missing", "available"].map(String::from);
         let rows = super::read_indexed(ids.into(), |id| match id {
             "denied" => Err(denied()),
-            "missing" => Err(keyring::Error::NoEntry),
+            "missing" => Err(EntryError::NoEntry),
             _ => Ok(encode_secret(2, "verified", "fixture").unwrap()),
         });
         assert_eq!(rows.len(), 2);

@@ -13,7 +13,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use aes_gcm::aead::{Aead, KeyInit, OsRng, Payload};
+#[cfg(feature = "system-keyring")]
+use aes_gcm::KeyInit;
+use aes_gcm::aead::{Aead, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -22,18 +24,24 @@ use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "system-keyring")]
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
+#[cfg(feature = "system-keyring")]
+use zeroize::Zeroizing;
 
 /// 产品存储密钥所在的钥匙串服务名。
+#[cfg(feature = "system-keyring")]
 pub(crate) const SERVICE: &str = "prologue.storage";
 /// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
 /// 只有两个取值，都是常量，**不是配置项**：产品装配只用 [`SERVICE`]。
 #[cfg(feature = "testing")]
 pub const TEST_SERVICE: &str = "prologue.test.storage";
+#[cfg(feature = "system-keyring")]
 const KEY_ID: &str = "record-key-v1";
 
 /// 按受信任的 Tauri App `identifier` 派生独立存储钥匙串服务名与密钥条目名（`V-P0-04`）。
+#[cfg(feature = "system-keyring")]
 pub(crate) fn scoped_service(base: &str, app_identifier: &str) -> String {
     let trimmed = app_identifier.trim();
     if trimmed.is_empty() {
@@ -45,6 +53,7 @@ pub(crate) fn scoped_service(base: &str, app_identifier: &str) -> String {
     format!("{base}.{}", &digest[..24])
 }
 
+#[cfg(feature = "system-keyring")]
 pub(crate) fn scoped_key_id(app_identifier: &str) -> String {
     let trimmed = app_identifier.trim();
     if trimmed.is_empty() {
@@ -64,7 +73,7 @@ fn record_aad(kind: &str, id: &str, version: u64) -> Vec<u8> {
 /// 两台 Host 从不共用一个落盘位置。不锁格式版本。
 const RECORDS_TABLE: &str = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
 /// SQLite 锁等待：真实物理上限（L5），不是业务限额。
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `-wal` 在检查点之后截到的上限（字节）：旧页面镜像不在盘上长留。L5 磁盘卫生，不是业务限额。
 const JOURNAL_SIZE_LIMIT: u64 = 16 * 1024 * 1024;
 
@@ -354,7 +363,7 @@ fn write_in(
     .map_err(sqlite_error)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "system-keyring"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum KeyAccess {
     Normal,
@@ -364,17 +373,22 @@ enum KeyAccess {
 
 pub struct Storage {
     root: PathBuf,
+    #[cfg(feature = "device-vault")]
+    vault: std::sync::Arc<crate::device::Vault>,
     /// 钥匙串服务名：产品装配按受信任 App identifier 派生，测试按 `TEST_SERVICE` 或 App identifier 派生。
+    #[cfg(feature = "system-keyring")]
     service: String,
     /// 钥匙串条目名：生产按 App identifier 派生；`with_key_id` 测试用一次性名字。
+    #[cfg(feature = "system-keyring")]
     key_id: String,
     /// Where the per-user key-mint lock directory lives (the user's temp directory).
+    #[cfg(feature = "system-keyring")]
     lock_base: PathBuf,
     /// 第一次用到时打开，之后一直开着。
     connection: RefCell<Option<Connection>>,
     /// 第一次加解密时从钥匙串取一次，之后只在本进程私有内存里。
     cipher: RefCell<Option<Aes256Gcm>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "system-keyring"))]
     access: std::cell::Cell<KeyAccess>,
 }
 
@@ -385,6 +399,7 @@ pub(crate) fn key_unavailable() -> HostError {
     )
 }
 
+#[cfg(feature = "system-keyring")]
 fn decode_key(text: String) -> Result<Aes256Gcm, HostError> {
     let text = Zeroizing::new(text);
     let key = Zeroizing::new(
@@ -397,7 +412,7 @@ fn decode_key(text: String) -> Result<Aes256Gcm, HostError> {
 
 /// No database or store mutex is held across the OS prompt. Only an earlier
 /// refusal on this Host's existing key can arm this path. Never mint here.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "system-keyring"))]
 pub(crate) fn request_access(
     host: &std::sync::Mutex<Storage>,
     read: impl FnOnce(&str, &str) -> Result<String, keyring::Error>,
@@ -423,6 +438,22 @@ pub(crate) fn request_access(
     Ok(())
 }
 
+#[cfg(feature = "device-vault")]
+impl Storage {
+    pub(crate) fn with_device(root: PathBuf, vault: std::sync::Arc<crate::device::Vault>) -> Self {
+        Self {
+            root,
+            vault,
+            connection: RefCell::new(None),
+            cipher: RefCell::new(None),
+        }
+    }
+    fn load_cipher(&self) -> Result<Aes256Gcm, HostError> {
+        self.vault.records().map_err(|_| key_unavailable())
+    }
+}
+
+#[cfg(feature = "system-keyring")]
 impl Storage {
     /// 装配用：按受信任的 App identifier 隔离钥匙串服务名与密钥条目名（`V-P0-04`）。
     pub(crate) fn open_scoped(root: PathBuf, service: String, key_id: String) -> Self {
@@ -461,7 +492,7 @@ impl Storage {
             lock_base: std::env::temp_dir(),
             connection: RefCell::new(None),
             cipher: RefCell::new(None),
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "system-keyring"))]
             access: std::cell::Cell::new(KeyAccess::Normal),
         }
     }
@@ -484,13 +515,13 @@ impl Storage {
         self.cipher.borrow_mut().take();
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "system-keyring"))]
     pub(crate) fn access_required(&self) -> bool {
         self.access.get() == KeyAccess::Denied
     }
 
     fn key_error(&self, error: keyring::Error) -> HostError {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "system-keyring"))]
         if crate::keychain::access_denied(&error) {
             self.access.set(KeyAccess::Denied);
             return key_unavailable().with_detail(prologue_host_contract::HostErrorDetail {
@@ -505,7 +536,7 @@ impl Storage {
     }
 
     fn load_cipher(&self) -> Result<Aes256Gcm, HostError> {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "system-keyring"))]
         if self.access.get() == KeyAccess::Requesting {
             return Err(key_unavailable());
         }
@@ -517,7 +548,7 @@ impl Storage {
             Err(error) => return Err(self.key_error(error)),
         }
         // Losing access to a known key must never switch this store to a new key.
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "system-keyring"))]
         if self.access_required() {
             return Err(key_unavailable());
         }
@@ -538,13 +569,14 @@ impl Storage {
             Err(error) => Err(self.key_error(error)),
         }
     }
-
+}
+impl Storage {
     /// The storage key never crosses IPC. A failed read is retriable, never cached as a key.
     fn with_cipher<T>(&self, work: impl FnOnce(&Aes256Gcm) -> T) -> Result<T, HostError> {
         let mut held = self.cipher.borrow_mut();
         if held.is_none() {
             let cipher = self.load_cipher()?;
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "system-keyring"))]
             self.access.set(KeyAccess::Normal);
             *held = Some(cipher);
         }
@@ -960,12 +992,15 @@ fn begin(conn: &Connection) -> Result<Transaction<'_>, HostError> {
 /// `%TEMP%\prologue\keychain-<key id>.lock` (already per user) on Windows. The OS releases it when the process exits,
 /// so a crash never leaves a lock behind. On Unix the directory must be the user's own and private (0700); a lock
 /// another process holds longer than the lock wait fails the mint instead of waiting forever.
+#[cfg(feature = "system-keyring")]
 struct KeyMintLock(#[allow(dead_code)] fs::File);
 
+#[cfg(feature = "system-keyring")]
 fn key_lock_error(message: &'static str) -> HostError {
     HostError::new("STORAGE_ENCRYPTION_UNAVAILABLE", message)
 }
 
+#[cfg(feature = "system-keyring")]
 impl KeyMintLock {
     fn acquire(base: &std::path::Path, key_id: &str) -> Result<Self, HostError> {
         let dir = Self::private_dir(base)?;

@@ -6144,6 +6144,7 @@ export type CredentialState = "ready" | "missing" | "reauth_required" | "unavail
 
 host/core/contract.d.ts :: CredentialWriteInput
 export interface CredentialWriteInput {
+    readonly temporary?: true;
     readonly label: string;
     readonly secret: SecretIngress;
 }

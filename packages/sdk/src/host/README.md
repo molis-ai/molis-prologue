@@ -4,7 +4,11 @@
 
 范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定 root/完整 kind/前缀/用途，保留原页界与全部字节、owner 和 AEAD 检查（规范 AEAD AAD 为 `prologue-record-v1\0${kind}\0${id}\0${version}`）。原完整分页、`capture`/`refresh` 及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文，Node 跨查询只缓存密文封套并逐次重新认证。无新配置/连接/格式，Host 不支持时继续原路径。
 
-原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块（Tauri 按受信任 `app.config().identifier` 派生独立钥匙串命名空间）；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。
+原生凭据由 Native credential 模块按受信任的 `app.config().identifier` 隔离。版本、标签和认证值统一编码。网络仅在 Host 内使用认证值，无公开密钥读口。
+
+Tauri 默认启用 `system-keyring`。需要设备绑定的 macOS 应用在构建时关闭默认特性，启用 `device-vault`，用 `init!(provider)` 装配 `DeviceKey`。提供者只创建设备封装材料并按用途派生密钥。凭据和加密记录共用同一设备身份，分开派生，在应用目录的 `.prologue-device-v1` 中从新库开始。设备不可用或材料损坏时不替换、不回落。
+
+`credentials.write({ label, secret, temporary: true })` 为单次连接测试创建内存凭据。原生设备后端不枚举、不持久化它，调用方在结束时销毁引用。IPC 使用独立的 `temporarySecret` 字段，不提供可被旧 Host 持久化的 `secret`。默认系统后端拒绝此请求。
 
 > 层：模块层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/modules/host/`](../../../../docs/product/requirements/modules/host.md)
@@ -132,7 +136,7 @@ OAuth 令牌端点经 Host 的 MCP 通道派出时，`prepareModelNetwork.addres
 - **租约文件名是资源名的 SHA-256**（恒定 64 字节）：长路径不再撑过文件名上限；资源名写在文件里，列出来原样读回。 Node 为每个资源保留一个 SQLite 互斥文件，短事务串行化租约的取得、续期和释放。连接关闭或进程退出会释放写锁。Tauri 在 Unix 上使用原生文件锁。每种 Host 的进程在共用该 Host 的存储目录时共享租约。
 - **吸入暂存**按 Host 实例分目录（`intake/<pid>-<随机>/`），启动时清掉已经不在的进程留下的（密钥随进程没了，解不开），活着的别的进程的不碰；`holdBytes` 认得出的媒体类型都收。日志同一时刻排着的几条一次写、一次 fsync，再一起回执；没写满（盘满）就整批不发回执，写进去的半截截掉。
 
-原子存储在 Node 与 Native 两侧是**同一个引擎**：落盘位置下一个 `records.sqlite`（WAL、`synchronous=FULL`、`secure_delete`），一条长连接，所有 kind 一张表（`PS-09` / `HP-19` / `HP-29`）。CAS 的读版本到写入全段在一个 `BEGIN IMMEDIATE` 事务里，SQLite 的写锁串住真实进程；批次整批核对、加密、写入，任一条不成就整批回滚。进程死在事务中途由 SQLite 自己回滚——没有 `.json.cas` 写声明，也就没有要人清的遗留锁。错误码各说一件事：`STORAGE_CONFLICT` 只留给版本核对；锁等待（5 秒，L5 物理上限，写入再多等一轮）超时报 `STORAGE_UNAVAILABLE`，确定没写、可以再试；提交之前的任何失败都整批回滚，也是 `STORAGE_UNAVAILABLE`；只有 COMMIT 本身失败才是真未知（`STORAGE_RECONCILE_REQUIRED`）；磁盘满一律 `STORAGE_QUOTA_EXCEEDED`。列表游标是 `~` + 上一页最后一个 id（同进程信任，不加密封）；`~` 不会开头一个 id、也不在旧版密封游标里，升级前留下的游标报 `STORAGE_KEY_INVALID`、从头再列。读不出的坏行不拖垮整个 kind：列表跳过它、在 `damaged` 里点名、游标照常；精确读照样报对账；版本 0 的写覆盖它，`purge` 也删得掉。清除之后做一次 PASSIVE 检查点（不等锁、不卡事件循环），`-wal` 上限 16 MiB（L5 磁盘卫生），旧页面镜像不在盘上长留。开库失败只有 SQLite 自己认定的坏文件（NOTADB / CORRUPT）才说「库坏了、挪走它」；权限、路径之类报 `STORAGE_UNAVAILABLE`。新打开一个全新位置时几个进程同时切 WAL、建表会被 SQLite 当场报锁冲突（不走锁等待），开库在锁等待时长内重试。0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，新库照常建在旁边。库文件本身坏了，开库报 `STORAGE_RECONCILE_REQUIRED` 并说明是 `records.sqlite`，不改那个文件。Node 的 `storage.key` 先写临时文件并落稳再原子挂到位（崩在中间不留半把钥匙）；尺寸不对的钥匙文件只有从没封过任何正文时才换新，而且这个决定在库的写锁里做（再读一次钥匙、再查一次有没有封过的正文），两个进程不会互相盖掉刚封过正文的钥匙。Native 的主密钥第一次用到时从钥匙串取一次、缓存在 Rust 私有内存里，从不进 JavaScript；要封正文的批次在拿写锁**之前**取钥匙，铸新钥匙由一把按钥匙条目名的 OS 文件锁串住（`File::lock` 的有界 `try_lock`，等满锁等待时长仍拿不到就报 `STORAGE_ENCRYPTION_UNAVAILABLE`、请重试；进程退出即释放）。钥匙串条目对所有落盘位置共用，所以锁按用户放：Unix 上在临时目录下的 `prologue-<uid>`（必须是本人所有、权限 0700，否则拒绝并说明怎么做；打开锁文件不跟符号链接），Windows 上在本人的 `%TEMP%\prologue`。
+原子存储在 Node 与 Native 两侧是**同一个引擎**：落盘位置下一个 `records.sqlite`（WAL、`synchronous=FULL`、`secure_delete`），一条长连接，所有 kind 一张表（`PS-09` / `HP-19` / `HP-29`）。CAS 的读版本到写入全段在一个 `BEGIN IMMEDIATE` 事务里，SQLite 的写锁串住真实进程；批次整批核对、加密、写入，任一条不成就整批回滚。进程死在事务中途由 SQLite 自己回滚——没有 `.json.cas` 写声明，也就没有要人清的遗留锁。错误码各说一件事：`STORAGE_CONFLICT` 只留给版本核对；锁等待（5 秒，L5 物理上限，写入再多等一轮）超时报 `STORAGE_UNAVAILABLE`，确定没写、可以再试；提交之前的任何失败都整批回滚，也是 `STORAGE_UNAVAILABLE`；只有 COMMIT 本身失败才是真未知（`STORAGE_RECONCILE_REQUIRED`）；磁盘满一律 `STORAGE_QUOTA_EXCEEDED`。列表游标是 `~` + 上一页最后一个 id（同进程信任，不加密封）；`~` 不会开头一个 id、也不在旧版密封游标里，升级前留下的游标报 `STORAGE_KEY_INVALID`、从头再列。读不出的坏行不拖垮整个 kind：列表跳过它、在 `damaged` 里点名、游标照常；精确读照样报对账；版本 0 的写覆盖它，`purge` 也删得掉。清除之后做一次 PASSIVE 检查点（不等锁、不卡事件循环），`-wal` 上限 16 MiB（L5 磁盘卫生），旧页面镜像不在盘上长留。开库失败只有 SQLite 自己认定的坏文件（NOTADB / CORRUPT）才说「库坏了、挪走它」；权限、路径之类报 `STORAGE_UNAVAILABLE`。新打开一个全新位置时几个进程同时切 WAL、建表会被 SQLite 当场报锁冲突（不走锁等待），开库在锁等待时长内重试。0.1.0-rc 之前的本机存储不迁移：旧的 `records/<kind>/<id>.json` 目录既不读也不动，新库照常建在旁边。库文件本身坏了，开库报 `STORAGE_RECONCILE_REQUIRED` 并说明是 `records.sqlite`，不改那个文件。Node 的 `storage.key` 先写临时文件并落稳再原子挂到位（崩在中间不留半把钥匙）；尺寸不对的钥匙文件只有从没封过任何正文时才换新，而且这个决定在库的写锁里做（再读一次钥匙、再查一次有没有封过的正文），两个进程不会互相盖掉刚封过正文的钥匙。默认系统后端的主密钥第一次用到时从钥匙串取一次、缓存在 Rust 私有内存里，从不进 JavaScript；要封正文的批次在拿写锁**之前**取钥匙，铸新钥匙由一把按钥匙条目名的 OS 文件锁串住（`File::lock` 的有界 `try_lock`，等满锁等待时长仍拿不到就报 `STORAGE_ENCRYPTION_UNAVAILABLE`、请重试；进程退出即释放）。钥匙串条目对所有落盘位置共用，所以锁按用户放：Unix 上在临时目录下的 `prologue-<uid>`（必须是本人所有、权限 0700，否则拒绝并说明怎么做；打开锁文件不跟符号链接），Windows 上在本人的 `%TEMP%\prologue`。
 
 
 Node 的 `beforeNetworkDispatch` 可返回本次同步只读来源 fence，所有等待后与同 handle SDK fence/取消求交，实际 transport 调用前及 CONNECT 等待后再次核对。Host 在真正开始 fetch/request/CONNECT 时登记派发；未开始的拒绝保持 `false`，已发生 CONNECT/前一跳保持 `true`，不授新重试。App 注入检查、原 Host 可换，派发真实性不可配置，终端控制归 App。
@@ -244,7 +248,7 @@ Node 对字节完全相同的已认证封套复用密文的二进制表示。每
 
 ### 凭据列表
 
-Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 从私有 id 索引逐把核实钥匙串。单条无法访问时保留引用，返回 `unavailable`、空标签和版本 0，其他可用项仍返回 `ready`。仅用已核实的 `ready` 项匹配标签。锁或索引失败仍报 `STORAGE_UNAVAILABLE`。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
+Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 逐一核实系统后端私有索引或设备后端加密文件。单条无法访问时保留引用，返回 `unavailable`、空标签和版本 0，其他可用项仍返回 `ready`。仅用已核实的 `ready` 项匹配标签。锁或索引失败仍报 `STORAGE_UNAVAILABLE`。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
 
 Node OAuth 在 Host 的应用专属私有存储中用一份 AEAD 正文和同一个版本保存访问与刷新材料。刷新前先按版本取走刷新权，普通网络许可只取访问值，使用已有通道检查。销毁一次撤销整份，不开放单独覆盖一半。普通手动凭据和环境装配仍只活在本 Host 实例。应用控制回调、网络配置和授权，用户控制登录登出。
 

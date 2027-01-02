@@ -72,26 +72,33 @@ export function createTauriHost(): PrologueHost {
     },
     async writeCredential(input): Promise<CredentialSnapshot> {
       const bytes = takeSecretBytes(input.secret);
+      const payload = Array.from(bytes);
       try {
+        // An older host requires secret. Omitting it for a temporary write
+        // makes the call fail closed even if the host ignores unknown fields.
         const raw = await call("credential_write", {
           label: input.label,
-          secret: Array.from(bytes),
+          secret: input.temporary ? undefined : payload,
+          temporarySecret: input.temporary ? payload : undefined,
         });
         return readCredential(raw);
       } finally {
+        payload.fill(0);
         zeroize(bytes);
       }
     },
     async replaceCredential(input): Promise<CredentialSnapshot> {
       const bytes = takeSecretBytes(input.secret);
+      const payload = Array.from(bytes);
       try {
         const raw = await call("credential_replace", {
           credentialRef: input.ref,
-          secret: Array.from(bytes),
+          secret: payload,
           expectedVersion: input.expectedVersion,
         });
         return readCredential(raw);
       } finally {
+        payload.fill(0);
         zeroize(bytes);
       }
     },
